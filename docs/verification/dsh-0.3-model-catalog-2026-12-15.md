@@ -33,3 +33,7 @@ Host 内部错误（model catalog failed: this.controller.modelCatalog is not a 
 
   隔离环境未配置模型提供方，`groups` 为空符合预期；接口本身已正常返回，不再抛 TypeError。`GET /v1/sessions?limit=2` 同时返回 200。
 - 未对用户桌面 profile 做写入；上述真宿主检查使用临时 profile，检查完成后已停止该进程。
+
+## 发布结果
+
+`v0.1.18` 指向发布提交 `1f0b9fe4de96284dbbe2137d3ca1482c5553198f`。[GitHub Actions 运行 49519549713](https://github.com/shanchuann/dsh-remote/actions/runs/49519549713) 成功完成发布元数据检查、插件测试、npm trusted publishing 与 provenance。随后核对 npm 官方 registry：`latest` 为 **0.1.18**，包的 SHA-1 为 `71de2a61107916d1ebede41e5484542dcefb27dc`，与发布前 `npm pack` 的候选包一致。
