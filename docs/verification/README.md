@@ -4,6 +4,7 @@
 
 | 记录 | 范围 |
 |---|---|
+| [DSH 0.3 模型目录兼容](dsh-0.3-model-catalog-2026-12-15.md) | 修复 `modelCatalog` 接口迁移导致的 Host 内部错误；单元测试与隔离真实宿主验证 |
 | [Android 0.1.24 连接恢复](reconnect-2026-11-13.md) | 失败重试、Host 插件版本刷新、设置入口及 APK 发布核对 |
 | [文档与示例更新](documentation-2026-11-13.md) | 四张示例图片、文档检查及 npm 候选包 |
 | [界面示例](../screenshots.md) | 2026-11-13 用户提供的四张 Android 实机图片，用于产品操作说明 |

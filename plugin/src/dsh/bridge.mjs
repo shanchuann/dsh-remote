@@ -1,6 +1,6 @@
 /**
  * DSH bridge: the only part of the plugin that touches DeepSeek Harness services.
- * Verified against DSH 0.2.2-rc.1 in a real host (see docs/wire-events.md):
+ * Verified against DSH 0.2.2-rc.1 and 0.3.0-rc.2 in a real host (see docs/wire-events.md):
  *  - ctx.get('sessionController') methods are callable in-process; they take a
  *    plain request object plus a trailing AbortSignal.
  *  - controller.follow(...) yields {type:'snapshot'|'event'|'assistant-stream'}.
@@ -384,7 +384,17 @@ export class DshBridge {
   }
 
   async modelCatalog() {
-    return this.controller.modelCatalog();
+    // DSH 0.3 moved the catalog from SessionController to the settings
+    // package's ModelController (the `models` namespace). Prefer that API and
+    // retain the old SessionController call for 0.2.x hosts.
+    const modelController = this.ctx.get('modelController');
+    if (modelController && typeof modelController.catalog === 'function') {
+      return modelController.catalog();
+    }
+    if (typeof this.controller.modelCatalog === 'function') {
+      return this.controller.modelCatalog();
+    }
+    throw bridgeError('feature-unavailable', 'Host does not provide a model catalog');
   }
 
   async createSession(options) {

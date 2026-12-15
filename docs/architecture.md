@@ -31,7 +31,7 @@ Android App 通过局域网或 Tailscale 连接正在运行的 DeepSeek Harness�
 
 - 桌面版的 Web 服务绑定 `127.0.0.1`（Electron 渲染进程走 IPC），手机无法直接访问；
 - DSH 自带的 Web 客户端协议是 Typert RPC（WebSocket 多路复用 + 生成式类型），在 RN 上复刻成本高、版本耦合强；
-- Host 插件在进程内调用 `ctx.sessionController` 的 `list/page/events/follow/prompt/cancel/selectModel/modelCatalog/create`，复用宿主的会话、审批与持久化服务；
+- Host 插件在进程内调用 `ctx.sessionController` 的 `list/page/events/follow/prompt/cancel/selectModel/create`，复用宿主的会话、审批与持久化服务；模型目录在 DSH 0.3 起改由 `ctx.modelController.catalog()` 提供，旧版 DSH 回退到 `sessionController.modelCatalog()`；
 - App 使用 HTTP/JSON 和 SSE，不依赖 DSH 内部生成的 RPC 客户端代码。
 
 ## 关键设计
