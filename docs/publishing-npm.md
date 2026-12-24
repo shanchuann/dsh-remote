@@ -99,6 +99,8 @@ npm publish ./dist/dsh-remote-harness-0.1.16.tgz --access public --registry http
 
 2026-12-24 通过 `v0.1.22` 标签发布 DSH Remote 0.1.29 配套 Host 插件（远程点击 `screenInput`、点击 API、Per-Monitor DPI 修复），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51603388406) 成功，npm 官方 registry 的 `latest` 已指向 0.1.22，`dist.shasum` 为 `a1e6bd48f5458d3dd1ae3d8319cb4b7a42e42ec3`，完整性 `sha512-ieM41sumcYcz3P2UK8CENtkV6wY+3coTaeoPsBcgT2Zb2k5YX6yb9fNjTGBMQF1EBBLE0DeWNgEXaWoitoK4LA==`。
 
+2026-12-24 通过 `v0.1.23` 标签发布 DSH Remote 0.1.31 配套 Host 插件（手机输入法：`screenKeyboard`、`/type`、`/key`），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51608878410) 成功，npm 官方 registry 的 `latest` 已指向 0.1.23，`dist.shasum` 为 `633a84b979e33c6e45f9d1d5190156de227eef9f`，完整性 `sha512-aQrH+wHjNpuKYhKGvIy7LBFG8SaOmYhLzJ42UT/k38mLSdfBJLnm4rJo/RkTEEUgY1ZhDK9JC/b4I+4iITKhWg==`。
+
 ## 从当前离线包迁移
 
 1. 确认 npm 官方源已经提供 0.1.16 或更高的所需版本。
