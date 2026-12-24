@@ -20,6 +20,7 @@ import {
 } from "../state/config.mjs";
 import { loadHostState } from "../state/host.mjs";
 import { PLUGIN_ROOT, pluginDataPaths, pluginDataPathsIn, resolveDshHome } from "../state/paths.mjs";
+import { createScreenCapture } from "../screens/capture.mjs";
 import { HostTunnel } from "../vpn/host-tunnel.mjs";
 import { WireGuardVpnManager } from "../vpn/manager.mjs";
 import { resolveVpnControlSettings } from "../vpn/settings.mjs";
@@ -100,6 +101,7 @@ export async function createRemoteRuntime(options) {
         logger
       })
     : null);
+  const screens = settings.screenCapture ?? createScreenCapture();
   const service = new RemoteService({
     config,
     devices,
@@ -110,6 +112,7 @@ export async function createRemoteRuntime(options) {
     protocolVersion: PROTOCOL_VERSION,
     now,
     logger,
+    screens,
     vpn
   });
 

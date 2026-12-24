@@ -6,8 +6,8 @@ App 使用 Expo SDK 58、React Native 0.88、TypeScript 和 Expo Router。界面
 
 | 模块 | 职责 |
 |---|---|
-| `src/app/` | 连接、项目与会话列表、对话、设置等路由页面 |
-| `src/lib/client.ts` | HTTP 请求、认证、SSE 连接与事件分发 |
+| `src/app/` | 连接、项目与会话列表、对话、远程屏幕、设置等路由页面 |
+| `src/lib/client.ts` | HTTP 请求、认证、SSE 连接与事件分发（含屏幕列表/帧读取） |
 | `src/lib/store.ts` | 连接生命周期、项目与会话状态、快照和增量事件、审批与模型操作 |
 | `src/lib/pairing.ts` | Host 地址校验、二维码负载解析及配对信息 |
 | `src/lib/types.ts` | HTTP 响应、SSE 载荷和功能能力声明 |
@@ -15,12 +15,13 @@ App 使用 Expo SDK 58、React Native 0.88、TypeScript 和 Expo Router。界面
 | `src/lib/voice.ts` | 本地语音模型状态、识别流程和语言选择 |
 | `src/lib/wireguard.ts` | 内置 Android WireGuard 隧道状态、设备密钥 SecureStore、私网配置与恢复 |
 | `src/lib/wireguard-config.ts` | 纯函数：校验 Host 下发的 WireGuard peer 配置、生成 wg-quick 文本和私网 Host URL |
+| `modules/dsh-wireguard/` | Android 内置 `VpnService` + 官方 WireGuard tunnel：密钥生成、系统授权、连接/断开和状态事件 |
 | `src/lib/running-status.ts` | 鲸鱼思考状态的文案与整秒用时格式 |
 | `src/components/chat/` | 消息、工具结果、任务面板、文件预览、输入与模型选择 |
 | `src/components/morphing-modal/` | 从 beUI Native 引入的 MorphingModal，增加顶部锚点用于审批弹窗 |
 | `src/components/common/` | 图标、连接状态及通用界面组件 |
 | `modules/dsh-voice/` | Android 本地语音与原生交互模块 |
-| `modules/dsh-wireguard/` | 内置 Android `VpnService` + 官方 WireGuard tunnel：密钥生成、系统授权、连接/断开和状态事件 |
+
 
 ## 数据流
 
@@ -40,9 +41,11 @@ flowchart TD
 
 App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地址和备用地址；Host 优先提供物理局域网地址，并把 Tailscale IPv4 作为备用。网络配置及排查见[远程访问](remote-access.md)。
 
-设备 token 保存在 SecureStore，地址、备用地址与设备显示信息保存在本地持久化存储中。App 启动时恢复已保存的连接，先尝试主地址，网络错误或超时后再尝试备用地址；恢复过程可取消，取消后的迟到响应会被忽略。SSE 断开后按重连策略恢复；连接恢复后，重新打开当前会话订阅。
+设备 token 保存在 SecureStore，地址、备用地址与设备显示信息保存在本地持久化存储中。App 启动时恢复已保存的连接，先尝试主地址，网络错误或超时后再尝试备用地址；恢复过程可取消，取消后的迟到响应会被忽略。SSE 保活期间切换到后台或短暂空闲不触发重连；客户端空闲看门狗固定 60s，只有连续一分钟没收到任何数据（含 15s 心跳）才丢弃连接并退避重连。回到前台时若 SSE 仍存活，`resume()` 直接复用现有连接，不做额外 health/host 请求，也不重新打开会话；只有流已断开才立即 `connectEvents()`，打开后保留当前事件并重新 `open` 同步快照。
 
 认证失效时应进入重新配对流程。切换 Host 或会话后，旧订阅和迟到的响应不能覆盖当前页面状态。
+
+最近查看的对话在内存中保留最多 4 份渲染状态（事件、运行状态、队列、审批、草稿消息等）；离开会话时仅关闭 Host 订阅并写入缓存，重新进入同一会话先用缓存立即显示，再后台拉取 `getSession` 并 `open` 刷新快照。Host 移除会话或断开连接时清除对应缓存，避免陈旧内容。
 
 ### 内置 WireGuard 动态连接
 
@@ -67,9 +70,15 @@ App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地�
 
 对话输入支持文字、图片和语音转文字。语音模型由用户在设置中下载并校验，通过 sherpa-onnx 在 Android 本地运行，识别结果先写入草稿，由用户确认后发送。语音模型区域始终只有一个主操作按钮（下载模型 / 取消下载 / 删除模型）；首次下载用 beUI 弹窗确认模型、量化、语言、来源、大小与校验说明，完成后才可删除。
 
-运行中发送默认 `mode: "queue"`。Host 通过 `observeState` 实时下发 `session.state.queue`（`queued` / `steering`）；输入框上方 Queue Dock 显示排队行，右侧有「编辑」「引导」按钮——编辑仅允许纯文本队列项，引导调用 queue steer 把该条插入当前轮。收到与 prompt 相同 `requestId` 的队列项后，乐观气泡交给 Queue Dock，避免重复。运行中有草稿时右下角由停止变为发送，清空后恢复停止。模型运行状态固定在 Queue Dock 之上、随队列高度上移。
+运行中发送默认 `mode: "queue"`。Host 通过 `observeState` 实时下发 `session.state.queue`（`queued` / `steering`）；输入框上方 Queue Dock 显示排队行，右侧有编辑、删除、引导图标按钮——编辑仅允许纯文本队列项，删除调用 queue remove 并乐观移除，引导调用 queue steer 把该条插入当前轮。收到与 prompt 相同 `requestId` 的队列项后，乐观气泡交给 Queue Dock，避免重复。运行中有草稿时右下角由停止变为发送，清空后恢复停止。模型运行状态固定在 Queue Dock 之上、随队列高度上移。
 
 键盘出现时，输入区保持在键盘上方。输入区始终预留底部安全区，KeyboardAvoider 从键盘高度中扣除同一安全区，键盘收起时一步下降到最终位置，不再先落到底部再因安全区跳回。任务面板高度随任务内容自适应，不使用内部滚动；输入时可收起为摘要，键盘关闭后恢复。输入菜单的位置依赖输入区完成布局后的实际边界，相关记录见[菜单定位验证](verification/menu-anchor-2026-11-13.md)。
+
+## 远程屏幕
+
+项目页监听水平左滑手势（`activeOffsetX([-28, 999])`，仅连接 Host 时启用），进入 `/remote-display`。页面先调用 `GET /v1/screens` 枚举显示器和主屏，多个显示器显示横向切换条；选中屏幕后以约 1 秒间隔刷新 `GET /v1/screens/:id/frame?frame=<时间戳>`，由 `<Image>` 携带设备 token 请求 JPEG。Host 插件用持久 PowerShell 工作进程调用 Windows `System.Windows.Forms.Screen`（Process DPI aware）枚举显示器，用 `Graphics.CopyFromScreen` 抓取并按最长边 1600px 输出 JPEG；屏幕帧不落盘，卸载插件时释放工作进程。Windows 桌面锁定时返回 `stream-unavailable`，页面保留重试入口。
+
+队列 Dock 的多个排队项按 PC 交互折叠/展开：单个排队项直接显示一行；多个时显示「N 条排队消息」折叠条与上下箭头，展开后逐行显示，编辑期间禁止折叠。排队项内容单行显示、尾部省略；编辑、删除与引导使用与 PC 一致的图标。队列 Dock 比输入框窄并在视觉上贴合输入框上边缘；消息列表底部随 footer 高度收缩，确保排队条增长时内容整体上推，不被覆盖。
 
 ## 界面约定
 

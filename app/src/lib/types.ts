@@ -52,6 +52,8 @@ export interface Capabilities {
   queueActions?: boolean;
   /** Host can provision per-device WireGuard peers and the App can run its own tunnel. */
   wireguard?: boolean;
+  /** Host exposes current monitor enumeration and screen frames. */
+  screens?: boolean;
   models?: boolean;
   problemQuestions?: boolean;
   attachments?: boolean;
@@ -83,6 +85,22 @@ export interface WireGuardPeer {
   subnet?: string;
   hostAddress: string;
   mtu?: number;
+}
+
+/** One physical monitor exposed by GET /v1/screens. */
+export interface ScreenInfo {
+  id: string;
+  name: string;
+  primary: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** GET /v1/screens response. */
+export interface ScreenListResponse {
+  screens: ScreenInfo[];
 }
 
 /** GET /v1/host. */
@@ -199,7 +217,7 @@ export interface QueuedPrompt {
 }
 
 /** Local edit or guide (steer) action for a queued prompt. */
-export type QueuedPromptUpdate = { kind: 'edit'; text: string } | { kind: 'steer' };
+export type QueuedPromptUpdate = { kind: 'edit'; text: string } | { kind: 'steer' } | { kind: 'remove' };
 
 /** Live session state (protocol 3.5 / SSE session.state). */
 export interface SessionState {

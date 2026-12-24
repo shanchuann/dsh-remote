@@ -47,7 +47,8 @@ export async function startHarness(options) {
     rateLimit: settings.rateLimit,
     pairRateLimit: settings.pairRateLimit,
     pingIntervalMs: settings.pingIntervalMs,
-    vpnManager: settings.vpnManager
+    vpnManager: settings.vpnManager,
+    screenCapture: settings.screenCapture
   });
   const bridge = settings.fake ?? new FakeBridge({ handlers: runtime.bridgeHandlers() });
   if (bridge.handlers === undefined || Object.keys(bridge.handlers).length === 0) {

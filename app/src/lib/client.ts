@@ -38,6 +38,7 @@ import type {
   SessionStatePayload,
   SessionStatusPayload,
   SnapshotPayload,
+  ScreenListResponse,
   SubscriptionClosedPayload,
   SseErrorPayload,
   WireGuardPeer,
@@ -244,6 +245,11 @@ export class RemoteClient {
   /** GET /v1/health (no token needed). The optional signal cancels a restore probe. */
   health(signal?: AbortSignal): Promise<Health> {
     return this.request<Health>('GET', '/v1/health', undefined, { signal });
+  }
+
+  /** GET /v1/screens — enumerate monitors available on the Host desktop. */
+  listScreens(): Promise<ScreenListResponse> {
+    return this.request('GET', '/v1/screens');
   }
 
   /** POST /v1/vpn/peers — register this device's WireGuard public key with the Host. */

@@ -45,6 +45,7 @@ DSH Remote 由 [Host 插件](plugin/)和 [Android App](app/)组成。插件运�
 - 查看历史消息、流式回复、鲸鱼尾巴思考状态与用时、思考过程和工具结果；支持任务面板、文件改动与交付图片预览。
 - 发送文字和图片，或使用 Android 本地语音识别生成可编辑的文字草稿。运行中发送默认进入排队，输入框上方可逐条编辑或引导（steer）；有文字时停止按钮会变为发送。
 - 在手机顶部弹窗中批准或拒绝工具请求，停止正在生成的回复；断线后自动重连并重新订阅当前会话。
+- **远程屏幕**：在项目页左滑进入「远程屏幕」，实时查看 Windows 电脑当前屏幕；自动检测多个显示器并可在顶部切换（需要 Host 插件 0.1.21+）。
 - 使用六位配对码添加设备，每台设备独立认证，可在设置中撤销访问。
 - 内置 WireGuard 远程连接（Windows Host + Android）：Host 自动注册，手机在设置页点「连接 VPN」，首次允许 Android VPN 授权即可；每台设备动态生成独立密钥和私网地址，无需安装/导入 WireGuard 配置。
 
@@ -74,7 +75,7 @@ npm pack ./plugin --pack-destination ./dist
 
 ### 安装 Android App
 
-当前 Android 版本为 [0.1.26](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.26)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
+当前 Android 版本为 [0.1.28](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.28)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
 
 已配对设备启动时会自动恢复连接，并依次尝试保存的主地址和备用地址：扫码配对时优先局域网，局域网不可达再改用 Tailscale。恢复期间可点“取消”返回连接页；恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
 
@@ -144,7 +145,7 @@ dsh-remote/
 
 局域网 HTTP 适用于可信网络，远程流量通过 Tailscale 或内置 WireGuard 加密传输。不要将 8790 端口直接映射到公网。插件在 DSH 进程内运行，安装来源应可信。内置 WireGuard 目前需要 Windows Host、已安装官方 WireGuard for Windows、Host 插件配置控制面地址；首次自动安装 Host 隧道会弹一次管理员 UAC。
 
-手机端尚未提供 `ask_user_question` 回答面板、会话搜索与重命名/归档、推送通知、完整文件编辑与 Git 操作；队列的删除操作目前只有协议接口、暂无 UI。自动化配置和插件管理仍在桌面端完成。完整对照见[移动端与 PC DSH 功能对照](docs/mobile-parity.md)，电脑实时窗口见[方案规划](docs/realtime-window-plan.md)。
+手机端尚未提供 `ask_user_question` 回答面板、会话搜索与重命名/归档、推送通知、完整文件编辑与 Git 操作。自动化配置和插件管理仍在桌面端完成。完整对照见[移动端与 PC DSH 功能对照](docs/mobile-parity.md)，电脑实时窗口见[方案规划](docs/realtime-window-plan.md)。
 
 ## 文档
 

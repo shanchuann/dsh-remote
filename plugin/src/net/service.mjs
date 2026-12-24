@@ -25,6 +25,7 @@ const DEFAULT_CAPABILITIES = Object.freeze({
   models: true,
   problemQuestions: false,
   attachments: false,
+  screens: false,
   wireguard: false,
   images: true,
   queueActions: false
@@ -185,6 +186,8 @@ export class RemoteService {
     this.sessionStates = new Map();
     /** @type {import("../vpn/manager.mjs").WireGuardVpnManager|null} */
     this.vpn = options.vpn ?? null;
+    /** @type {ReturnType<import("../screens/capture.mjs").createScreenCapture>|null} */
+    this.screens = options.screens ?? null;
   }
 
   /** @param {object} bridge */
@@ -207,7 +210,7 @@ export class RemoteService {
       platform: asString(isRecord(raw) ? raw.platform : undefined) ?? process.platform,
       dshVersion: asString(isRecord(raw) ? raw.dshVersion : undefined) ?? "unknown",
       defaultCwd: asString(isRecord(raw) ? raw.defaultCwd : undefined) ?? process.cwd(),
-      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, wireguard: this.vpn?.configured === true }
+      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, wireguard: this.vpn?.configured === true }
     };
   }
 
@@ -494,6 +497,24 @@ export class RemoteService {
     return { accepted: result?.accepted !== false };
   }
 
+  /** GET /v1/screens — enumerate the Host's monitors. */
+  async listScreens() {
+    if (this.screens === null || this.screens.supported !== true) throw apiError("feature-unavailable", "Host 未启用远程屏幕展示");
+    try { return { screens: await this.screens.list() }; }
+    catch (error) { throw apiError("stream-unavailable", error?.message ?? "无法读取电脑显示器"); }
+  }
+
+  /** GET /v1/screens/:id/frame — one current screen capture as image/jpeg bytes. */
+  async captureScreen(screenId) {
+    if (this.screens === null || this.screens.supported !== true) throw apiError("feature-unavailable", "Host 未启用远程屏幕展示");
+    const id = requireString(screenId, "screenId", 32);
+    try { return await this.screens.capture(id); }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法截取电脑屏幕");
+    }
+  }
+
   /** POST /v1/vpn/peers — register this authenticated device's public WireGuard key with the VPN control service. */
   async registerVpnPeer(device, body) {
     if (this.vpn === null || this.vpn.configured !== true) throw apiError("feature-unavailable", "Host 尚未配置 WireGuard 远程服务");
@@ -679,6 +700,7 @@ export class RemoteService {
     this.pendingApprovals.clear();
     this.promptRequests.clear();
     this.sessionStates.clear();
+    this.screens?.dispose?.();
   }
 
   async #assertSessionExists(sessionId, what) {

@@ -5,7 +5,7 @@ import { sourceLoader } from './load-source.mjs';
 
 const load = sourceLoader();
 const { RemoteClient } = load('client');
-const { SseConnection } = load('sse');
+const { SseConnection, DEFAULT_IDLE_TIMEOUT_MS } = load('sse');
 const { ApiError } = load('errors');
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const event = (seq, type = 'assistant/message', data = {}) => ({ type, seq, data });
@@ -17,7 +17,7 @@ function harness() {
   class FakeClient {
     static latest;
     static healthError;
-    constructor(options) { FakeClient.latest = this; this.baseUrl = options?.baseUrl; this.handlers = new Map(); this.closed = []; this.opened = []; }
+    constructor(options) { FakeClient.latest = this; this.baseUrl = options?.baseUrl; this.handlers = new Map(); this.closed = []; this.opened = []; this.connectEventsCalls = 0; }
     on(kind, callback) { const list = this.handlers.get(kind) ?? new Set(); list.add(callback); this.handlers.set(kind, list); return () => list.delete(callback); }
     emit(kind, data) { for (const callback of this.handlers.get(kind) ?? []) callback(data); }
     async health() { if (FakeClient.healthError) throw FakeClient.healthError; return { protocol: 1 }; }
@@ -29,7 +29,7 @@ function harness() {
     async closeSession(id) { this.closed.push(id); }
     async answerApproval() { return { resolved: true }; }
     async history() { return { records: [], hasMore: false }; }
-    connectEvents() {}
+    connectEvents() { this.connectEventsCalls += 1; }
     disconnect() { this.disconnected = true; }
   }
   const config = {
@@ -72,6 +72,17 @@ test('SSE jitter never exceeds the configured maximum', () => {
   for (let i = 0; i < 15; i++) connection.scheduleReconnect();
   assert.equal(Math.max(...delays), 30000);
   assert.equal(delays[0], 1200);
+  connection.close();
+});
+
+test('SSE silent-stream watchdog waits a full minute before dropping the connection', () => {
+  assert.equal(DEFAULT_IDLE_TIMEOUT_MS, 60_000);
+  const timers = [];
+  class SilentXhr { open() {} setRequestHeader() {} send() {} abort() {} }
+  const connection = new SseConnection({ url: 'http://localhost', onMessage() {}, createXhr: () => new SilentXhr(),
+    setTimeoutFn: (_callback, ms) => { timers.push(ms); return timers.length; }, clearTimeoutFn() {} });
+  connection.open();
+  assert.deepEqual(timers, [60_000]);
   connection.close();
 });
 
@@ -120,6 +131,37 @@ test('launch and foreground restore share one in-flight connection', async () =>
   health.resolve({ protocol: 1 });
   assert.equal(await first, true);
   assert.equal(requests, 1);
+});
+
+test('foregrounding a live connection reuses it without health checks or reloading the session', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true); await h.actions.openSession('a');
+  const client = h.FakeClient.latest;
+  client.emit('snapshot', { sessionId: 'a', records: records(100), cursor: 100, hasMore: false });
+  client.emit('open');
+  const openedBefore = client.opened.length; const connectsBefore = client.connectEventsCalls;
+  let healthCalls = 0; let hostCalls = 0;
+  client.health = async () => { healthCalls += 1; return { protocol: 1 }; };
+  client.host = async () => { hostCalls += 1; return { name: 'fixture', hostId: 'host' }; };
+  await h.actions.resume();
+  assert.equal(healthCalls, 0);
+  assert.equal(hostCalls, 0);
+  assert.equal(client.opened.length, openedBefore);
+  assert.equal(client.connectEventsCalls, connectsBefore);
+  assert.deepEqual(h.store.getState().current.events.map((item) => item.seq), [100]);
+});
+
+test('foregrounding after the stream dropped reconnects events without clearing the session', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true); await h.actions.openSession('a');
+  const client = h.FakeClient.latest;
+  client.emit('snapshot', { sessionId: 'a', records: records(100), cursor: 100, hasMore: false });
+  client.emit('open');
+  const connectsBefore = client.connectEventsCalls;
+  client.emit('close', { willReconnect: true });
+  await h.actions.resume();
+  assert.equal(client.connectEventsCalls, connectsBefore + 1);
+  assert.equal(h.store.getState().connection.status, 'connecting');
+  assert.equal(h.store.getState().current.sessionId, 'a');
+  assert.deepEqual(h.store.getState().current.events.map((item) => item.seq), [100]);
 });
 
 test('external abort cancels a pending request even when fetch ignores its signal', async () => {
@@ -327,7 +369,7 @@ test('late history response cannot enter another session or a reopened instance'
   const older = h.actions.loadOlderHistory();
   await h.actions.openSession('b'); await h.actions.openSession('a');
   wait.resolve({ records: records(1), hasMore: false }); await older;
-  assert.equal(h.store.getState().current.events.length, 0);
+  assert.deepEqual(h.store.getState().current.events.map((event) => event.seq), [100]);
 });
 
 test('late detail response cannot reopen a session after navigating away', async () => {
@@ -336,6 +378,27 @@ test('late detail response cannot reopen a session after navigating away', async
   const opening = h.actions.openSession('a'); await h.actions.closeSession();
   wait.resolve({}); await opening;
   assert.deepEqual(client.opened, []);
+});
+
+test('re-entering a recently viewed session shows cached events immediately while resyncing', async () => {
+  const h = harness(); await h.actions.restore(); await h.actions.openSession('a');
+  const client = h.FakeClient.latest;
+  client.emit('snapshot', { sessionId: 'a', records: records(100, 101), cursor: 101, hasMore: false });
+  await h.actions.closeSession();
+  assert.equal(h.store.getState().current.sessionId, undefined);
+  const gate = deferred(); let detailCalls = 0;
+  client.getSession = () => { detailCalls += 1; return gate.promise; };
+  const opening = h.actions.openSession('a');
+  const immediate = h.store.getState().current;
+  assert.equal(immediate.sessionId, 'a');
+  assert.equal(immediate.loading, false);
+  assert.deepEqual(immediate.events.map((item) => item.seq), [100, 101]);
+  assert.equal(immediate.error, undefined);
+  gate.resolve({ state: { active: true, running: false, queue: [] } });
+  await opening;
+  assert.equal(detailCalls, 1);
+  assert.equal(client.opened.filter((id) => id === 'a').length, 2);
+  assert.equal(h.store.getState().current.loading, false);
 });
 
 test('unexpected subscription closure stops busy state without deleting content', async () => {
@@ -422,7 +485,7 @@ test('session state queue replaces rows and removes the matching optimistic pend
   assert.equal(current.running, true);
 });
 
-test('updateQueuedPrompt edits and guides rows through the Host queue endpoint', async () => {
+test('updateQueuedPrompt edits, guides and removes rows through the Host queue endpoint', async () => {
   const h = harness(); await h.actions.restore(); await h.actions.openSession('a');
   const calls = [];
   h.FakeClient.latest.updateQueue = async (...args) => { calls.push(args); return { accepted: true }; };
@@ -436,8 +499,12 @@ test('updateQueuedPrompt edits and guides rows through the Host queue endpoint',
   assert.equal(await h.actions.updateQueuedPrompt('q2', { kind: 'steer' }), true);
   assert.deepEqual(calls[1], ['a', 'q2', { action: 'steer' }]);
   assert.equal(h.store.getState().current.queue.find((item) => item.id === 'q2').placement, 'steering');
+  assert.equal(await h.actions.updateQueuedPrompt('q1', { kind: 'remove' }), true);
+  assert.deepEqual(calls[2], ['a', 'q1', { action: 'remove' }]);
+  assert.deepEqual(h.store.getState().current.queue.map((item) => item.id), ['q2']);
   h.FakeClient.latest.updateQueue = async () => { throw new ApiError(404, 'not-found', 'queued item is no longer pending'); };
-  assert.equal(await h.actions.updateQueuedPrompt('q1', { kind: 'steer' }), false);
+  assert.equal(await h.actions.updateQueuedPrompt('q2', { kind: 'remove' }), false);
+  assert.deepEqual(h.store.getState().current.queue.map((item) => item.id), ['q2']);
   assert.match(h.store.getState().current.error, /排队消息|不存在/);
   await h.actions.disconnect();
 });
@@ -470,4 +537,15 @@ test('switchBaseUrl moves the same token to the tunnel URL and records the direc
   assert.equal(previous.disconnected, true);
   assert.notEqual(h.FakeClient.latest, previous);
   assert.equal(current.sessionId, undefined);
+});
+
+test('loadScreens returns the Host monitor list for the remote display page', async () => {
+  const h = harness(); await h.actions.restore();
+  const screens = [{ id: 'screen-0', name: 'DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { id: 'screen-1', name: 'DISPLAY2', primary: false, x: 1920, y: 0, width: 2560, height: 1440 }];
+  let calls = 0;
+  h.FakeClient.latest.listScreens = async () => { calls += 1; return { screens }; };
+  assert.deepEqual(await h.actions.loadScreens(), screens);
+  assert.equal(calls, 1);
+  h.FakeClient.latest.listScreens = async () => ({});
+  assert.deepEqual(await h.actions.loadScreens(), []);
 });

@@ -53,6 +53,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings" />
           <Stack.Screen name="pair" options={{ animation: 'fade' }} />
           <Stack.Screen name="session/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="remote-display" />
         </Stack>
         </SafeAreaProvider>
       </GestureHandlerRootView>

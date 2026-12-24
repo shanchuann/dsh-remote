@@ -3,8 +3,26 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 import { useSelectionColor } from '../../hooks/use-selection-color';
 import type { QueuedPrompt, QueuedPromptUpdate } from '../../lib/types';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CloseIcon,
+  QueueDeleteIcon,
+  QueueEditIcon,
+  QueueIcon,
+  QueueSteerIcon,
+} from '../common/icons';
 
-/** Compact, content-sized queue dock: queued prompts sit above the composer. */
+function previewOf(item: QueuedPrompt): string {
+  const attachments = [
+    item.imageCount ? `图片 ×${item.imageCount}` : '',
+    item.fileCount ? `文件 ×${item.fileCount}` : '',
+  ].filter(Boolean).join(' · ');
+  return [item.text.trim(), attachments].filter(Boolean).join(' · ') || '排队消息';
+}
+
+/** PC-style queue strip attached to the top edge of the composer. */
 export function QueueDock({
   items,
   running,
@@ -19,85 +37,121 @@ export function QueueDock({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [guidingId, setGuidingId] = useState<string | null>(null);
-  if (items.length === 0) return null;
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(true);
+  const { color: mutedColor } = useResolveClassNames('text-muted');
+  const muted = typeof mutedColor === 'string' ? mutedColor : undefined;
   const queued = items.filter((item) => item.placement === 'queued');
-  const steering = items.filter((item) => item.placement === 'steering');
   const editing = editingId === null ? undefined : queued.find((item) => item.id === editingId);
+  if (queued.length === 0) return null;
   const guide = async (id: string) => {
-    if (guidingId !== null) return;
+    if (guidingId !== null || removingId !== null) return;
     setGuidingId(id);
     try { await onUpdate(id, { kind: 'steer' }); }
     finally { setGuidingId(null); }
   };
+  const remove = async (id: string) => {
+    if (removingId !== null || guidingId !== null) return;
+    setRemovingId(id);
+    try { await onUpdate(id, { kind: 'remove' }); }
+    finally { setRemovingId(null); }
+  };
+  const interactionActive = editing !== undefined || guidingId !== null || removingId !== null;
+  const expanded = queued.length === 1 || !collapsed || interactionActive;
+  const listVisible = queued.length === 1 || expanded;
   return (
-    <View className="gap-1.5 px-4 pb-1">
-      <Text className="px-1 text-[11px] font-medium text-muted">
-        {queued.length > 0 ? '排队中 · ' + queued.length : '正在引导'}
-        {queued.length > 0 && steering.length > 0 ? ' · 引导中 ' + steering.length : ''}
-      </Text>
-      {queued.map((item) => item.id === editing?.id ? (
-        <QueueEditRow
-          key={item.id}
-          item={item}
-          onCancel={() => setEditingId(null)}
-          onSave={async (text) => {
-            const ok = await onUpdate(item.id, { kind: 'edit', text });
-            if (ok) setEditingId(null);
-            return ok;
-          }}
-        />
-      ) : (
-        <View key={item.id} className="flex-row items-start gap-2 rounded-2xl border border-border bg-surface px-3 py-2">
-          <View className="min-w-0 flex-1 justify-center gap-0.5">
-            {item.text.trim() ? <Text numberOfLines={2} className="text-sm leading-5 text-foreground">{item.text}</Text> : null}
-            {item.imageCount || item.fileCount ? (
-              <Text className="text-[11px] text-muted">
-                {[item.imageCount ? '图片 ×' + item.imageCount : '', item.fileCount ? '文件 ×' + item.fileCount : ''].filter(Boolean).join(' · ')}
-              </Text>
-            ) : null}
+    <View pointerEvents="box-none" className="mx-6" style={{ marginBottom: -12 }}>
+      <View className="overflow-hidden rounded-t-2xl border border-b-0 border-border-strong bg-surface">
+        {queued.length > 1 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={queued.length + ' 条排队消息'}
+            accessibilityState={{ expanded: listVisible }}
+            disabled={interactionActive}
+            onPress={() => { if (!interactionActive) setCollapsed((value) => !value); }}
+            className="h-10 flex-row items-center gap-2.5 px-3 active:bg-background"
+          >
+            <QueueIcon size={14} color={muted} />
+            <Text className="flex-1 text-[13px] font-medium leading-5 text-foreground">{queued.length} 条排队消息</Text>
+            {listVisible
+              ? <ChevronDownIcon size={14} color={muted} />
+              : <ChevronUpIcon size={14} color={muted} />}
+          </Pressable>
+        ) : null}
+        {listVisible ? queued.map((item, index) => item.id === editing?.id ? (
+          <QueueEditRow
+            key={item.id}
+            item={item}
+            bordered={index > 0}
+            lead={queued.length === 1}
+            onCancel={() => setEditingId(null)}
+            onSave={async (text) => {
+              const ok = await onUpdate(item.id, { kind: 'edit', text });
+              if (ok) setEditingId(null);
+              return ok;
+            }}
+          />
+        ) : (
+          <View
+            key={item.id}
+            className={(index > 0 ? 'border-t border-border ' : '') + 'min-h-10 flex-row items-center gap-2 py-1 pl-3 pr-1'}
+          >
+            {queued.length === 1 ? <QueueIcon size={14} color={muted} /> : null}
+            <Text numberOfLines={1} ellipsizeMode="tail" className="min-w-0 flex-1 text-[13px] leading-5 text-foreground">
+              {previewOf(item)}
+            </Text>
+            <View className="flex-row items-center gap-1">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="编辑排队消息"
+                accessibilityState={{ disabled: !enabled || !!(item.imageCount || item.fileCount) || removingId !== null || guidingId !== null }}
+                disabled={!enabled || !!(item.imageCount || item.fileCount) || removingId !== null || guidingId !== null}
+                hitSlop={6}
+                onPress={() => setEditingId(item.id)}
+                className="h-8 w-8 items-center justify-center rounded-full active:bg-background disabled:opacity-40"
+              >
+                <QueueEditIcon size={16} color={muted} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="删除排队消息"
+                accessibilityState={{ disabled: !enabled || removingId !== null || guidingId !== null }}
+                disabled={!enabled || removingId !== null || guidingId !== null}
+                hitSlop={6}
+                onPress={() => void remove(item.id)}
+                className="h-8 w-8 items-center justify-center rounded-full active:bg-background disabled:opacity-40"
+              >
+                <QueueDeleteIcon size={16} color={muted} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="将排队消息引导到当前回复"
+                accessibilityState={{ disabled: !enabled || !running || guidingId !== null || removingId !== null }}
+                disabled={!enabled || !running || guidingId !== null || removingId !== null}
+                hitSlop={6}
+                onPress={() => void guide(item.id)}
+                className="h-8 w-8 items-center justify-center rounded-full active:bg-background disabled:opacity-40"
+              >
+                <QueueSteerIcon size={16} color={muted} />
+              </Pressable>
+            </View>
           </View>
-          <View className="flex-row items-center gap-1.5">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="编辑排队消息"
-              accessibilityState={{ disabled: !enabled || !!(item.imageCount || item.fileCount) }}
-              disabled={!enabled || !!(item.imageCount || item.fileCount)}
-              hitSlop={6}
-              onPress={() => setEditingId(item.id)}
-              className="min-h-9 justify-center rounded-full border border-border bg-background px-2.5 active:bg-surface disabled:opacity-40"
-            >
-              <Text className="text-[11px] font-medium text-foreground">编辑</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="将排队消息引导到当前回复"
-              accessibilityState={{ disabled: !enabled || !running || guidingId !== null }}
-              disabled={!enabled || !running || guidingId !== null}
-              hitSlop={6}
-              onPress={() => void guide(item.id)}
-              className="min-h-9 justify-center rounded-full bg-primary/10 px-2.5 active:opacity-70 disabled:opacity-40"
-            >
-              <Text className="text-[11px] font-medium text-primary">{guidingId === item.id ? '引导中…' : '引导'}</Text>
-            </Pressable>
-          </View>
-        </View>
-      ))}
-      {steering.map((item) => (
-        <View key={item.id} className="flex-row items-center gap-2 rounded-2xl border border-primary/25 bg-primary/5 px-3 py-2">
-          <Text className="text-[11px] font-medium text-primary">正在引导</Text>
-          <Text numberOfLines={1} className="min-w-0 flex-1 text-xs text-muted">{item.text || (item.imageCount ? '图片 ×' + item.imageCount : '排队消息')}</Text>
-        </View>
-      ))}
+        )) : null}
+      </View>
     </View>
   );
 }
 
 function QueueEditRow({
   item,
+  bordered,
+  lead,
   onCancel,
   onSave,
 }: {
   item: QueuedPrompt;
+  bordered: boolean;
+  lead: boolean;
   onCancel: () => void;
   onSave: (text: string) => Promise<boolean>;
 }) {
@@ -106,6 +160,8 @@ function QueueEditRow({
   const [failed, setFailed] = useState(false);
   const selectionColor = useSelectionColor();
   const { color: foreground } = useResolveClassNames('text-foreground');
+  const { color: mutedColor } = useResolveClassNames('text-muted');
+  const muted = typeof mutedColor === 'string' ? mutedColor : undefined;
   const submit = async () => {
     const trimmed = text.trim();
     if (!trimmed || saving) return;
@@ -115,25 +171,41 @@ function QueueEditRow({
     if (!ok) { setSaving(false); setFailed(true); }
   };
   return (
-    <View className="gap-2 rounded-2xl border border-primary/50 bg-surface px-3 py-2">
-      <TextInput
-        autoFocus
-        multiline
-        value={text}
-        onChangeText={(next) => { setText(next); if (failed) setFailed(false); }}
-        selectionColor={selectionColor}
-        cursorColor={typeof foreground === 'string' ? foreground : undefined}
-        accessibilityLabel="编辑排队消息"
-        className="max-h-28 p-0 text-sm leading-5 text-foreground"
-        style={{ textAlignVertical: 'top' }}
-      />
-      {failed ? <Text className="text-[11px] text-destructive">保存失败，请重试</Text> : null}
-      <View className="flex-row items-center justify-end gap-2">
-        <Pressable accessibilityRole="button" accessibilityLabel="取消编辑" hitSlop={6} disabled={saving} onPress={onCancel} className="min-h-9 justify-center rounded-full px-2.5 active:bg-background disabled:opacity-40">
-          <Text className="text-xs text-muted">取消</Text>
+    <View className={(bordered ? 'border-t border-border ' : '') + 'min-h-10 flex-row items-center gap-2 py-1 pl-3 pr-1'}>
+      {lead ? <QueueIcon size={14} color={muted} /> : null}
+      <View className="min-w-0 flex-1 gap-0.5">
+        <TextInput
+          autoFocus
+          value={text}
+          onChangeText={(next) => { setText(next); if (failed) setFailed(false); }}
+          selectionColor={selectionColor}
+          cursorColor={typeof foreground === 'string' ? foreground : undefined}
+          accessibilityLabel="编辑排队消息"
+          className="min-w-0 rounded-md bg-background px-2 py-1 text-[13px] leading-5 text-foreground"
+        />
+        {failed ? <Text className="text-[11px] text-destructive">保存失败，请重试</Text> : null}
+      </View>
+      <View className="flex-row items-center gap-1">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="取消编辑"
+          hitSlop={6}
+          disabled={saving}
+          onPress={onCancel}
+          className="h-8 w-8 items-center justify-center rounded-full active:bg-background disabled:opacity-40"
+        >
+          <CloseIcon size={16} color={muted} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="保存排队消息" accessibilityState={{ disabled: saving || !text.trim() }} disabled={saving || !text.trim()} hitSlop={6} onPress={() => void submit()} className="min-h-9 justify-center rounded-full bg-primary px-3 active:opacity-80 disabled:opacity-40">
-          <Text className="text-xs font-medium text-on-primary">{saving ? '保存中…' : '保存'}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="保存排队消息"
+          accessibilityState={{ disabled: saving || !text.trim() }}
+          disabled={saving || !text.trim()}
+          hitSlop={6}
+          onPress={() => void submit()}
+          className="h-8 w-8 items-center justify-center rounded-full active:bg-background disabled:opacity-40"
+        >
+          <CheckIcon size={16} color={muted} />
         </Pressable>
       </View>
     </View>

@@ -86,6 +86,7 @@ export default function SessionScreen() {
   const [visit, setVisit] = useState(0);
   const pendingApprovals = useRemoteStore((state) => state.current.pendingApprovals);
   const loading = useRemoteStore((state) => state.current.loading);
+  const currentSessionId = useRemoteStore((state) => state.current.sessionId);
   const hasMore = useRemoteStore((state) => state.current.hasMore);
   const sessionError = useRemoteStore((state) => state.current.error);
   const model = useRemoteStore((state) => state.current.model);
@@ -229,8 +230,9 @@ export default function SessionScreen() {
     </Menu>
   ), [showTurns]);
 
-  const showSkeleton = loading && items.length === 0;
-  const showEmpty = !loading && !running && items.length === 0;
+  const staleSession = sessionId !== undefined && currentSessionId !== sessionId;
+  const showSkeleton = (loading || staleSession) && items.length === 0;
+  const showEmpty = !loading && !staleSession && !running && items.length === 0;
 
   return (
     <MessageActionsProvider key={sessionId} sessionId={sessionId ?? ''} onQuote={quoteMessage}><SessionFilesProvider sessionId={sessionId}><View className="flex-1 bg-background">
@@ -247,15 +249,15 @@ export default function SessionScreen() {
         onInsetChange={handleKeyboardInset}
       >
         <View className="flex-1">
-        <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
+        <BlurTargetView ref={blurTarget} style={{ flex: 1, marginBottom: showSkeleton ? 0 : footerHeight }}>
         {showSkeleton ? (
           <View className="flex-1" style={{ paddingTop: headerHeight }}><ChatSkeleton /></View>
         ) : showEmpty ? (
-          <View className="flex-1" style={{ paddingTop: headerHeight, paddingBottom: footerHeight }}><EmptyChat onPick={pickSuggestion} /></View>
+          <View className="flex-1" style={{ paddingTop: headerHeight }}><EmptyChat onPick={pickSuggestion} /></View>
         ) : (
           <MessageList
             topInset={connected ? headerHeight + 16 : 0}
-            bottomInset={footerHeight}
+            bottomInset={0}
             key={sessionId + ':' + visit}
             ref={listRef}
             items={items}
@@ -267,8 +269,8 @@ export default function SessionScreen() {
           />
         )}
         </BlurTargetView>
-        {footerHeight > 0 ? (
-          <BlurFadeEdge blurTarget={blurTarget} edge="bottom" height={Math.min(footerHeight, 112)} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }} />
+        {footerHeight > 0 && !showSkeleton ? (
+          <BlurFadeEdge blurTarget={blurTarget} edge="bottom" height={24} style={{ position: "absolute", left: 0, right: 0, bottom: footerHeight }} />
         ) : null}
         {showSkeleton ? null : <View pointerEvents="box-none" className="absolute bottom-0 left-0 right-0" onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
         <TaskPanel key={sessionId} value={todos} teamTasks={teamTasks} />
@@ -284,7 +286,7 @@ export default function SessionScreen() {
             onStop={stop}
             running={running}
             disabled={!sessionId || connection.status !== "connected"}
-            placeholder={running ? "运行中：发送将排队到下一条…" : "给 DSH 发消息…"}
+            placeholder={running ? "发送排队的消息" : "给 DSH 发消息…"}
           />
         )}
         </View>

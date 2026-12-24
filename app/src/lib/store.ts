@@ -70,6 +70,7 @@ import type {
   ModelSelection,
   PendingUser,
   PromptImage,
+  ScreenInfo,
   QueuedPromptUpdate,
   SessionEventPayload,
   SessionRow,
@@ -127,6 +128,8 @@ export interface RemoteActions {
   requestWireGuardPeer(publicKey: string, name?: string): Promise<WireGuardPeer>;
   /** Move the live client onto another reachable base URL (e.g. after embedded VPN connects). */
   switchBaseUrl(baseUrl: string, fallbackBaseUrl?: string): Promise<boolean>;
+  /** Enumerate the Host's monitors for the remote screen viewer. */
+  loadScreens(): Promise<ScreenInfo[]>;
   selectModel(selection: ModelSelection): Promise<void>;
   loadModels(): Promise<void>;
   refreshHost(): Promise<void>;
@@ -198,6 +201,12 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
   // True once the SSE stream has opened at least once on this client, so the
   // next open() is a reconnect that must re-open the active session.
   let streamOpened = false;
+  // Mirrors the transport lifecycle: true only while the SSE stream is open.
+  let streamLive = false;
+  // Recently viewed conversations keep their rendered state in memory so
+  // returning to one paints immediately while the subscription revalidates.
+  const sessionCache = new Map<string, CurrentSessionState>();
+  const SESSION_CACHE_LIMIT = 4;
 
   // Assistant deltas arrive per model chunk. Coalescing them into one state
   // update every ~50ms keeps the JS thread free for scrolling and taps.
@@ -234,6 +243,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     }
     unsubscribers = [];
     streamOpened = false;
+    streamLive = false;
     if (client) {
       client.disconnect();
       client = null;
@@ -249,6 +259,29 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     set((state) => ({
       connection: { ...state.connection, status: 'error', error: message },
     }));
+  }
+
+  function rememberSession(sessionId: string): void {
+    const current = get().current;
+    if (current.sessionId !== sessionId) return;
+    const useful = current.events.length > 0 || current.pendingUser.length > 0 || current.queue.length > 0
+      || current.running || current.streaming.text.length > 0 || current.streaming.reasoning.length > 0 || current.hasMore;
+    if (!useful) return;
+    sessionCache.delete(sessionId);
+    sessionCache.set(sessionId, { ...current, loading: false, error: undefined });
+    while (sessionCache.size > SESSION_CACHE_LIMIT) {
+      const oldest = sessionCache.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      sessionCache.delete(oldest);
+    }
+  }
+
+  function peekCachedSession(sessionId: string): CurrentSessionState | undefined {
+    const cached = sessionCache.get(sessionId);
+    if (cached === undefined) return undefined;
+    sessionCache.delete(sessionId);
+    sessionCache.set(sessionId, cached);
+    return cached;
   }
 
   /** Re-open the current session after an SSE reconnect without clearing events. */
@@ -409,12 +442,14 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     detachClient();
     client = next;
     streamOpened = false;
+    streamLive = false;
     const offs: (() => void)[] = [];
 
     offs.push(
       next.on('open', () => {
         const reconnected = streamOpened;
         streamOpened = true;
+        streamLive = true;
         set((state) => ({
           connection: { ...state.connection, status: 'connected', error: undefined },
         }));
@@ -428,6 +463,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
 
     offs.push(
       next.on('close', (info) => {
+        streamLive = false;
         if (info?.willReconnect) {
           set((state) => ({
             connection: {
@@ -463,6 +499,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
 
     offs.push(
       next.on('listChanged', (change) => {
+        if (change.kind !== 'added') sessionCache.delete(change.sessionId);
         set((state) => {
           if (change.kind === 'added') {
             return { sessions: upsertSessionRow(state.sessions, change.row) };
@@ -500,6 +537,8 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         // restarted with fresh state: stop retrying and ask for a new pairing.
         void clearToken();
         activeToken = null;
+        streamLive = false;
+        sessionCache.clear();
         next.disconnect();
         set((state) => ({
           connection: {
@@ -551,6 +590,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
   const actions: RemoteActions = {
     async connect(input) {
       const baseUrl = normalizeBaseUrl(input.baseUrl);
+      sessionCache.clear();
       const altBaseUrl = input.altBaseUrl ? normalizeBaseUrl(input.altBaseUrl) : undefined;
       const code = input.code?.trim() ?? '';
       if (!isValidPairingCode(code)) throw new Error('请输入 6 位数字配对码');
@@ -629,6 +669,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       // Android foreground events can overlap the launch/retry request.
       if (restoreInFlight) return restoreInFlight;
       restoreSuppressed = false;
+      sessionCache.clear();
       const generation = ++restoreGeneration;
       const controller = new AbortController();
       restoreAbort = controller;
@@ -742,22 +783,16 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         await get().actions.restore();
         return;
       }
-      try {
-        const health = await client.health();
-        if (typeof health.protocol === 'number' && health.protocol !== PROTOCOL_VERSION) {
-          throw new ApiError(0, 'protocol-unsupported', 'Host 协议版本不兼容（' + health.protocol + '）');
-        }
-        const host = await client.host();
-        set((state) => ({
-          connection: { ...state.connection, status: 'connected', host, error: undefined },
-          host,
-        }));
-        const sessionId = get().current.sessionId;
-        if (sessionId) await reopenAfterReconnect(sessionId);
-        void get().actions.refreshSessions();
-      } catch (error) {
-        setConnectionError(describeError(error));
-      }
+      // Backgrounding or a short idle pause never closes the stream. If it is
+      // still live on return, reuse it as-is: no health round-trip, no re-open
+      // and no snapshot reset. A stream that actually went silent for the
+      // one-minute watchdog reconnects and restores its subscription on open.
+      if (streamLive) return;
+      if (!activeToken || get().connection.needsPairing) return;
+      set((state) => ({
+        connection: { ...state.connection, status: 'connecting', error: undefined },
+      }));
+      client.connectEvents();
     },
 
     async requestWireGuardPeer(publicKey, name) {
@@ -765,6 +800,11 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       const peer = normalizeWireGuardPeer(result);
       if (!peer) throw new Error('Host 返回的 WireGuard 配置无效');
       return peer;
+    },
+
+    async loadScreens() {
+      const result = await requireClient().listScreens();
+      return Array.isArray(result?.screens) ? result.screens : [];
     },
 
     async switchBaseUrl(baseUrl, fallbackBaseUrl) {
@@ -809,6 +849,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
 
     async disconnect() {      sessionGeneration += 1;
       activeToken = null;
+      sessionCache.clear();
       flushAssistantFrames();
       const sessionId = get().current.sessionId;
       const active = client;
@@ -880,6 +921,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       const active = requireClient();
       const row = get().sessions.find((item) => item.sessionId === id);
       const previousId = get().current.sessionId;
+      if (previousId) rememberSession(previousId);
       if (previousId && previousId !== id) {
         // Opening another session must not leave the old subscription open
         // (P2-3): the host would keep streaming it to this device.
@@ -888,18 +930,30 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       const staged = get().approvals.filter(
         (approval) => !approval.sessionId || approval.sessionId === id,
       );
+      const cached = peekCachedSession(id);
       set((state) => ({
-        current: {
-          ...createEmptyCurrent(),
-          sessionId: id,
-          title: row?.title ?? undefined,
-          model: row?.model ?? undefined,
-          cwd: row?.cwd,
-          running: row?.running === true,
-          active: row?.active !== false,
-          loading: true,
-          pendingApprovals: staged,
-        },
+        current: cached
+          ? {
+              ...cached,
+              sessionId: id,
+              title: cached.title ?? row?.title ?? undefined,
+              model: cached.model ?? row?.model ?? undefined,
+              cwd: cached.cwd ?? row?.cwd,
+              loading: false,
+              error: undefined,
+              pendingApprovals: staged,
+            }
+          : {
+              ...createEmptyCurrent(),
+              sessionId: id,
+              title: row?.title ?? undefined,
+              model: row?.model ?? undefined,
+              cwd: row?.cwd,
+              running: row?.running === true,
+              active: row?.active !== false,
+              loading: true,
+              pendingApprovals: staged,
+            },
         connection: { ...state.connection, status: state.connection.status === 'error' ? 'error' : state.connection.status },
       }));
       if (!get().models) void get().actions.loadModels();
@@ -960,6 +1014,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       flushAssistantFrames();
       const sessionId = get().current.sessionId;
       const active = client;
+      if (sessionId) rememberSession(sessionId);
       // Release UI ownership before awaiting the network. Navigating to a
       // child can open its snapshot while the previous close is in flight.
       set({ current: createEmptyCurrent() });
@@ -1036,13 +1091,17 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       if (!sessionId) return false;
       try {
         const active = requireClient();
-        const body = update.kind === 'edit' ? { action: 'edit' as const, text: update.text } : { action: 'steer' as const };
+        const body = update.kind === 'edit'
+          ? { action: 'edit' as const, text: update.text }
+          : update.kind === 'remove' ? { action: 'remove' as const } : { action: 'steer' as const };
         await active.updateQueue(sessionId, itemId, body);
         set((state) => state.current.sessionId !== sessionId ? {} : ({
           current: {
             ...state.current,
             error: undefined,
-            queue: state.current.queue.map((item) => item.id !== itemId ? item : update.kind === 'edit' ? { ...item, text: update.text } : { ...item, placement: 'steering' as const }),
+            queue: update.kind === 'remove'
+              ? state.current.queue.filter((item) => item.id !== itemId)
+              : state.current.queue.map((item) => item.id !== itemId ? item : update.kind === 'edit' ? { ...item, text: update.text } : { ...item, placement: 'steering' as const }),
           },
         }));
         return true;

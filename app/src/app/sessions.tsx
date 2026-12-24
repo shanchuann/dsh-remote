@@ -6,6 +6,8 @@
 import { router } from 'expo-router';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import { BlurTargetView } from 'expo-blur';
 import { useResolveClassNames } from 'uniwind';
 
@@ -61,6 +63,8 @@ export default function SessionsScreen() {
     router.push({ pathname: '/session/[id]', params: { id: row.sessionId } });
   }, []);
 
+  const openRemoteDisplay = useCallback(() => { router.push('/remote-display'); }, []);
+
   const createSession = useCallback(async (options?: CreateSessionOptions) => {
     if (creating) return;
     setCreating(true);
@@ -76,10 +80,19 @@ export default function SessionsScreen() {
   }, [actions, creating]);
 
   const connected = connection.status === 'connected';
+  const swipeToRemote = useMemo(() => Gesture.Pan()
+    .enabled(connected)
+    .activeOffsetX([-28, 999])
+    .failOffsetY([-24, 24])
+    .onEnd((event) => {
+      if (event.translationX < -72) scheduleOnRN(openRemoteDisplay);
+    }), [connected, openRemoteDisplay]);
   const showEmpty = !sessionsLoading && projects.length === 0;
   const error = createError ?? sessionsError;
 
   return (
+    <GestureDetector gesture={swipeToRemote}>
+    <View className="flex-1">
     <ScreenFrame>
       <ScreenTitle
         title="项目"
@@ -243,5 +256,7 @@ export default function SessionsScreen() {
         </AppButton>
       </View>
     </ScreenFrame>
+    </View>
+    </GestureDetector>
   );
 }

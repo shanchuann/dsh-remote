@@ -250,6 +250,13 @@ Host 配置了 `vpnControlUrl` 后向控制面注册自己，得到独立私网�
 
 同一 `deviceId`+公钥重试幂等；改变公钥返回 409；设备被 `DELETE /v1/devices/:id` 撤销时 Host 同时调用控制面移除 WireGuard peer。控制 API 返回错误时本接口以 `503 feature-unavailable` 返回说明。Host 未启用时能力位为 `false`，旧 Host 不受影响。
 
+#### 远程屏幕（可选能力 `capabilities.screens`，插件 0.1.21+）
+
+- `GET /v1/screens`（需设备 token）→ `{ "screens": [{ "id": "screen-0", "name": "\\\\.\\DISPLAY1", "primary": true, "x": 0, "y": 0, "width": 1920, "height": 1080 }] }`。只枚举 Windows Host 当前可见的物理显示器；多显示器按系统顺序编号为 `screen-0`、`screen-1`…
+- `GET /v1/screens/:id/frame`（需 `Authorization: Bearer <token>`）→ `200 image/jpeg`，`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。当前屏幕实时抓取，最长边缩放到 ≤1600px，JPEG 质量 68；不落盘。
+- 能力未启用 → `capabilities.screens=false`，接口返回 `503 feature-unavailable`。id 无效/该显示器已不存在 → `400 invalid-argument`；桌面锁定或抓取失败 → `409 stream-unavailable`。
+- 屏幕捕获仅支持 Windows Host；macOS/Linux Host 能力位为 false。App 项目页左滑进入远程屏幕页，多个显示器显示切换条；约每秒刷新一帧。
+
 ### 3.9 取消 / 重命名 / 选模型
 
 消息操作扩展（插件 0.1.15+）：
@@ -294,6 +301,7 @@ DSH 0.3 的 `ApprovalRequestEvent` 字段是 `toolName` 与本地化对象 `disp
 
 - Headers：`Content-Type: text/event-stream`、`Cache-Control: no-cache`、`Connection: keep-alive`。
 - 心跳：每 15s 发送 `event: ping`，`data: {"t":<ms>}`。
+ - 客户端空闲看门狗固定 **60s**：只有连续 60s 未收到任何 SSE 数据（含 15s 心跳）才丢弃连接并退避重连；App 切后台或短暂空闲不主动关闭/重连，前台回到仍存活的流时复用原连接，不重新 health/host 校验或重新 open。
 - 帧格式（标准 SSE）：
 
 ```
@@ -350,11 +358,11 @@ App 渲染以下子集，其他类型忽略（可折叠显示）：
 ## 6. App 行为要求
 
 1. **连接**：启动时若保存了 token，依次对保存的主地址与备用地址执行 `GET /v1/health` + `GET /v1/host` 校验，仅在网络错误或超时时尝试下一个地址；任一路由成功即恢复并记住可用地址，全部失败进入配对失败页。恢复中可取消并返回连接页，迟到的响应不得覆盖取消后的状态。
-2. **重连**：SSE 断开按指数退避（1s/2s/4s… 最大 30s）重连，成功后对当前打开的会话重新 `open`，UI 显示“重连中”状态。
-3. **前台/后台**：App 进入后台时保留 SSE 连接；若系统挂起，回到前台必须重新校验并恢复订阅。
+2. **重连**：SSE 断开按指数退避（1s/2s/4s… 最大 30s）重连，成功后对当前打开的会话重新 `open`（保留当前事件直至新快照替换），UI 显示“重连中”状态。
+3. **前台/后台**：App 进入后台时保留 SSE 连接，不主动关闭或重连；客户端空闲看门狗固定 60s，只有连续一分钟无数据才断开。回到前台时若流仍存活则直接复用（不 health/host 校验、不重新打开会话）；若流已断开则立即重连 SSE，打开后恢复当前会话订阅。
 4. **乐观消息**：发送后立即显示用户气泡（`pending` 状态），收到 `user/message`（同 `requestId` 或文本匹配）后转正；失败显示重试。运行中发送默认 `queue`；`session.state.queue` 出现同一 `requestId` 后由 Queue Dock 接管该行，不再重复显示乐观气泡。
 5. **审批**：收到 `approval.request` 时用 beUI `MorphingModal` 在屏幕顶部弹出（「等待审批」、工具与理由、拒绝 / 允许一次），回答后立即关闭并显示结果；底部输入区不被审批卡替换。
-6. **停止 / 队列**：`running` 且输入框为空时右下角是停止按钮；有文字/附件时变成发送按钮，点击按 `queue` 发送，清空后恢复停止。模型运行状态（鲸鱼尾巴 + 用时）固定在输入框上方（队列 Dock 之上）；排队行右侧提供「编辑」「引导」按钮，编辑只含文本的队列项，引导立即 `steer` 到当前轮。
+6. **停止 / 队列**：`running` 且输入框为空时右下角是停止按钮；有文字/附件时变成发送按钮，点击按 `queue` 发送，清空后恢复停止。模型运行状态（鲸鱼尾巴 + 用时）固定在输入框上方（队列 Dock 之上）；排队行右侧提供编辑、删除、引导图标按钮：编辑只含文本的队列项，删除调用 `remove` 撤销排队，引导立即 `steer` 到当前轮。
 7. **内置 WireGuard**：Host 支持且 App 内置隧道时，设置页可「连接 VPN」。首次调用 Android `VpnService` 授权，私钥存手机 SecureStore，只上传公钥；连接后客户端切到 `http://<hostAddress>:<原端口>`，断开时尝试回到原地址。无此能力/旧插件或非 Android 安装包不显示可用入口。
 8. **安全**：token 存 `expo-secure-store`；明文 HTTP 仅限局域网；设置页显示当前 Host 并支持“断开/重新配对”。
 

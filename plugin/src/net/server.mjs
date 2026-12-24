@@ -211,6 +211,21 @@ export function createRemoteServer(options) {
       handler: async ({ params, device }) => ({ body: await service.close(device.deviceId, decodeParam(params[0])) })
     },
     {
+      method: "GET",
+      pattern: /^\/v1\/screens$/,
+      handler: async () => ({ body: await service.listScreens() })
+    },
+    {
+      method: "GET",
+      pattern: /^\/v1\/screens\/([^/]+)\/frame$/,
+      handler: async ({ params, res }) => {
+        const frame = await service.captureScreen(decodeParam(params[0]));
+        res.writeHead(200, { "content-type": "image/jpeg", "content-length": String(frame.length), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+        res.end(frame);
+        return null;
+      }
+    },
+    {
       method: "POST",
       pattern: /^\/v1\/vpn\/peers$/,
       bodyLimit: SMALL_BODY_LIMIT,

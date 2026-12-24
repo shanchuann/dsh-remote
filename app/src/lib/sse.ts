@@ -5,7 +5,8 @@
  * needed (protocol 1.4). This client:
  *  - parses frames incrementally with SseParser,
  *  - reconnects with exponential backoff (1s -> 30s, protocol section 6.2),
- *  - watches the 15s server heartbeat and reconnects if the stream goes silent,
+ *  - keeps the connection through background/short idle periods and only drops it
+ *    after 60s with no data at all (including the 15s server heartbeat),
  *  - stops reconnecting on fatal connection errors such as unauthorized.
  */
 
@@ -38,7 +39,7 @@ export interface SseConnectionOptions {
   onError?: (error: Error) => void;
   /** Called when the stream is rejected with an HTTP auth status (401/403). */
   onHttpStatus?: (status: number) => void;
-  /** No-data watchdog. The server pings every 15s, so 45s is generous. */
+  /** No-data watchdog. The server pings every 15s; close/reconnect only after one silent minute. */
   idleTimeoutMs?: number;
   minBackoffMs?: number;
   maxBackoffMs?: number;
@@ -51,7 +52,7 @@ export interface SseConnectionOptions {
   randomFn?: () => number;
 }
 
-const DEFAULT_IDLE_TIMEOUT_MS = 45_000;
+export const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
 const DEFAULT_MIN_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
 const DEFAULT_FATAL_CODES = ['unauthorized', 'protocol-unsupported'];
