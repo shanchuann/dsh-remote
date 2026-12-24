@@ -91,6 +91,8 @@ npm publish ./dist/dsh-remote-harness-0.1.16.tgz --access public --registry http
 
 2026-12-15 通过 `v0.1.18` 标签发布 DSH 0.3 模型目录兼容修复，[运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/49519549713) 的元数据检查、测试和可信发布均成功。随后 npm 官方 registry 的 `latest` 已指向 0.1.18，SHA-1 为 `71de2a61107916d1ebede41e5484542dcefb27dc`。
 
+2026-12-24 通过 `v0.1.19` 标签发布 DSH Remote 0.1.25 配套 Host 插件（局域网优先、审批字段修复等），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51506047885) 成功，npm 官方 registry 的 `latest` 已指向 0.1.19，SHA-1 为 `aea4d941a2cad173af0e78cb306060beb1ee2746`。
+
 ## 从当前离线包迁移
 
 1. 确认 npm 官方源已经提供 0.1.16 或更高的所需版本。

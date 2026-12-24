@@ -33,6 +33,8 @@
 | API 35 模拟器 | `adb install -r` 成功；冷启动成功，无 FATAL EXCEPTION；dumpsys 显示 versionName=0.1.25 / versionCode=25；启动截屏通过 |
 | APK SHA-256 | `5377221f2d52ce6c0eba57bf1d9bb1065debe9c62e96145a02ded1d3f1338fee` |
 | 插件 tgz SHA-256 | `ee5e4055e0a18f3395a3dafdb1b206b79974c91c4f00685488a40ffd080101d7` |
+| npm 发布 | `v0.1.19` 标签工作流成功（[run 51506047885](https://github.com/shanchuann/dsh-remote/actions/runs/51506047885)），registry `latest` 为 0.1.19，SHA-1 `aea4d941a2cad173af0e78cb306060beb1ee2746` |
+| GitHub Release | `android-v0.1.25` 已发布：APK、`dsh-remote-harness-0.1.19.tgz`、`SHA256SUMS.txt` 三个附件已上传 |
 
 ## 备注
 
