@@ -71,6 +71,7 @@ import type {
   PendingUser,
   PromptImage,
   ScreenInfo,
+  ScreenKey,
   QueuedPromptUpdate,
   SessionEventPayload,
   SessionRow,
@@ -132,6 +133,10 @@ export interface RemoteActions {
   loadScreens(): Promise<ScreenInfo[]>;
   /** Send one screen-local pixel click to the Host desktop. */
   clickScreen(screenId: string, x: number, y: number, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
+  /** Type Unicode text into the focused Host window. */
+  typeScreenText(screenId: string, text: string): Promise<boolean>;
+  /** Press a named key in the focused Host window. */
+  pressScreenKey(screenId: string, key: ScreenKey): Promise<boolean>;
   selectModel(selection: ModelSelection): Promise<void>;
   loadModels(): Promise<void>;
   refreshHost(): Promise<void>;
@@ -812,6 +817,16 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     async clickScreen(screenId, x, y, button = 'left') {
       const result = await requireClient().clickScreen(screenId, x, y, button);
       return result?.clicked !== false;
+    },
+
+    async typeScreenText(screenId, text) {
+      const result = await requireClient().typeScreenText(screenId, text);
+      return result?.typed !== false;
+    },
+
+    async pressScreenKey(screenId, key) {
+      const result = await requireClient().pressScreenKey(screenId, key);
+      return result?.pressed !== false;
     },
 
     async switchBaseUrl(baseUrl, fallbackBaseUrl) {

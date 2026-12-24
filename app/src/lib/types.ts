@@ -56,6 +56,8 @@ export interface Capabilities {
   screens?: boolean;
   /** Host can forward screen clicks to the desktop. */
   screenInput?: boolean;
+  /** Host can type Unicode text and press named keys in the focused desktop window. */
+  screenKeyboard?: boolean;
   models?: boolean;
   problemQuestions?: boolean;
   attachments?: boolean;
@@ -220,6 +222,7 @@ export interface QueuedPrompt {
 
 /** Local edit or guide (steer) action for a queued prompt. */
 export type QueuedPromptUpdate = { kind: 'edit'; text: string } | { kind: 'steer' } | { kind: 'remove' };
+export type ScreenKey = 'enter' | 'tab' | 'escape' | 'backspace' | 'delete' | 'up' | 'down' | 'left' | 'right' | 'home' | 'end';
 
 /** Live session state (protocol 3.5 / SSE session.state). */
 export interface SessionState {

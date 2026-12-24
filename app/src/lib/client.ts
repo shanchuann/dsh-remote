@@ -39,6 +39,7 @@ import type {
   SessionStatusPayload,
   SnapshotPayload,
   ScreenListResponse,
+  ScreenKey,
   SubscriptionClosedPayload,
   SseErrorPayload,
   WireGuardPeer,
@@ -255,6 +256,16 @@ export class RemoteClient {
   /** POST /v1/screens/:id/click — click a screen-local pixel on the Host desktop. */
   clickScreen(id: string, x: number, y: number, button: 'left' | 'right' | 'middle' = 'left'): Promise<{ clicked: boolean }> {
     return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/click', { x, y, button });
+  }
+
+  /** POST /v1/screens/:id/type — type Unicode text into the focused Host window. */
+  typeScreenText(id: string, text: string): Promise<{ typed: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/type', { text });
+  }
+
+  /** POST /v1/screens/:id/key — press one named key in the focused Host window. */
+  pressScreenKey(id: string, key: ScreenKey): Promise<{ pressed: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/key', { key });
   }
 
   /** POST /v1/vpn/peers — register this device's WireGuard public key with the Host. */

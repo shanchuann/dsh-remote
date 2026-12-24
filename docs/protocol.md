@@ -250,11 +250,12 @@ Host 配置了 `vpnControlUrl` 后向控制面注册自己，得到独立私网�
 
 同一 `deviceId`+公钥重试幂等；改变公钥返回 409；设备被 `DELETE /v1/devices/:id` 撤销时 Host 同时调用控制面移除 WireGuard peer。控制 API 返回错误时本接口以 `503 feature-unavailable` 返回说明。Host 未启用时能力位为 `false`，旧 Host 不受影响。
 
-#### 远程屏幕（可选能力 `capabilities.screens`，插件 0.1.21+；点击输入 `capabilities.screenInput`，插件 0.1.22+）
+#### 远程屏幕（可选能力 `capabilities.screens`，插件 0.1.21+；点击输入 `capabilities.screenInput`，插件 0.1.22+；键盘输入 `capabilities.screenKeyboard`，插件 0.1.23+）
 
 - `GET /v1/screens`（需设备 token）→ `{ "screens": [{ "id": "screen-0", "name": "\\\\.\\DISPLAY1", "primary": true, "x": 0, "y": 0, "width": 1920, "height": 1080 }] }`。只枚举 Windows Host 当前可见的物理显示器；多显示器按系统顺序编号为 `screen-0`、`screen-1`…
 - `GET /v1/screens/:id/frame`（需 `Authorization: Bearer <token>`）→ `200 image/jpeg`，`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。当前屏幕实时抓取，最长边缩放到 ≤1600px，JPEG 质量 68；不落盘。
  - `POST /v1/screens/:id/click`（需设备 token）body `{ "x": 960, "y": 540, "button": "left" }`；坐标是该显示器内以物理像素为单位的局部坐标，`button` 默认 `left`，可 `left/right/middle`。成功返回 `{ "clicked": true }`；越界/非整数/未知显示器 `400 invalid-argument`，桌面不可控 `409 stream-unavailable`。`capabilities.screenInput=true` 表示支持此接口。
+- `POST /v1/screens/:id/type` body `{ "text": "你好" }`（1–2000 字符）→ `{ "typed": true }`；使用 Win32 `SendInput`（`KEYEVENTF_UNICODE`）把 Unicode 文字送到当前焦点窗口。`POST /v1/screens/:id/key` body `{ "key": "enter" }`，支持 `enter/tab/escape/backspace/delete/up/down/left/right/home/end` → `{ "pressed": true }`。`capabilities.screenKeyboard=true` 表示支持。
 - 能力未启用 → `capabilities.screens=false`，接口返回 `503 feature-unavailable`。id 无效/该显示器已不存在 → `400 invalid-argument`；桌面锁定或抓取失败 → `409 stream-unavailable`。
 - 屏幕捕获仅支持 Windows Host；macOS/Linux Host 能力位为 false。Host 的持久 PowerShell 工作进程使用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，确保不同缩放显示器返回各自物理像素边界，不会在副屏向左偏移。App 项目页左滑进入远程屏幕页，按设计稿布局提供顶部品牌与动作按钮、模式/显示器下拉、远程画面、操作行与触控面板；点按预览按 `floor(local/view * screen)` 映射并夹在边界内，使用双缓冲帧避免刷新闪烁，约每秒刷新一帧。
 

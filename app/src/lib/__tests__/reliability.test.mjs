@@ -563,6 +563,19 @@ test('clickScreen forwards screen-local pointer coordinates to the Host', async 
   assert.equal(await h.actions.clickScreen('screen-0', 0, 0), false);
 });
 
+test('typeScreenText and pressScreenKey forward remote keyboard input to the Host', async () => {
+  const h = harness(); await h.actions.restore();
+  const typed = []; const keys = [];
+  h.FakeClient.latest.typeScreenText = async (...args) => { typed.push(args); return { typed: true }; };
+  h.FakeClient.latest.pressScreenKey = async (...args) => { keys.push(args); return { pressed: true }; };
+  assert.equal(await h.actions.typeScreenText('screen-0', '你好 DSH'), true);
+  assert.deepEqual(typed[0], ['screen-0', '你好 DSH']);
+  assert.equal(await h.actions.pressScreenKey('screen-0', 'enter'), true);
+  assert.deepEqual(keys[0], ['screen-0', 'enter']);
+  h.FakeClient.latest.pressScreenKey = async () => ({ pressed: false });
+  assert.equal(await h.actions.pressScreenKey('screen-0', 'tab'), false);
+});
+
 test('screen taps map linearly to physical monitor pixels and clamp at edges', () => {
   assert.deepEqual(screenPointForTap(50, 25, 100, 50, 1920, 1080), { x: 960, y: 540 });
   assert.deepEqual(screenPointForTap(0, 0, 100, 50, 1920, 1080), { x: 0, y: 0 });

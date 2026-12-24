@@ -5,6 +5,7 @@
 | 记录 | 范围 |
 |---|---|
 | [Android 0.1.29 / Host 0.1.22 发布验证](release-0.1.29-2026-12-24.md) | 0.1.29 APK、0.1.22 点击/DPI Host 发布、npm 核验、桌面 profile 更新与线上点击验证 |
+| [手机输入法（远程文字与按键输入）](remote-keyboard-2026-12-24.md) | 手机输入法 beUI 面板、screenKeyboard / type / key、真实 TextBox 输入验证；0.1.31 APK |
 | [Android 0.1.30 发布验证](release-0.1.30-2026-12-24.md) | 0.1.30 APK、GitHub Release、贴合修复发布记录 |
 | [Queue Dock 与输入框贴合修复](queue-dock-gap-2026-12-24.md) | 28dp 胶囊圆角下垂间隙的 10dp 嵌入修复；0.1.30 APK |
 | [远程控制重设计、点击交互与画面修复](remote-control-2026-12-24.md) | 参考图同构 beUI 远程控制页、屏幕点击 API、双缓冲去闪烁、逐显示器 DPI 修复；0.1.29 APK |

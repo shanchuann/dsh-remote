@@ -9,6 +9,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
@@ -16,8 +17,10 @@ import { useResolveClassNames } from 'uniwind';
 import { Button } from '../components/button';
 import { AppButton } from '../components/common/app-button';
 import {
+  ArrowUpIcon,
   BellIcon,
   ChevronDownIcon,
+  CloseIcon,
   ClockIcon,
   FolderPlusIcon,
   KeyboardIcon,
@@ -40,10 +43,20 @@ import {
 import { describeError } from '../lib/errors';
 import { getActiveToken, useRemoteStore } from '../lib/store';
 import { screenPointForTap } from '../lib/screen-input';
-import type { ScreenInfo } from '../lib/types';
+import type { ScreenInfo, ScreenKey } from '../lib/types';
 
 type ControlMode = 'control' | 'view';
 type FrameSlot = 0 | 1;
+const REMOTE_KEYS: readonly { key: ScreenKey; label: string }[] = [
+  { key: 'tab', label: 'Tab' },
+  { key: 'escape', label: 'Esc' },
+  { key: 'enter', label: 'Enter' },
+  { key: 'backspace', label: '⌫' },
+  { key: 'left', label: '←' },
+  { key: 'up', label: '↑' },
+  { key: 'down', label: '↓' },
+  { key: 'right', label: '→' },
+];
 
 function monitorLabel(screen: ScreenInfo, index: number): string {
   return screen.primary ? '主显示器' : '显示器 ' + (index + 1);
@@ -56,6 +69,7 @@ export default function RemoteDisplayScreen() {
   const actions = useRemoteStore((state) => state.actions);
   const supported = host?.capabilities?.screens === true;
   const inputSupported = host?.capabilities?.screenInput === true;
+  const keyboardSupported = host?.capabilities?.screenKeyboard === true;
   const connected = connection.status === 'connected' && Boolean(connection.baseUrl);
   const { color: foregroundColor } = useResolveClassNames('text-foreground');
   const { color: mutedColor } = useResolveClassNames('text-muted');
@@ -71,6 +85,9 @@ export default function RemoteDisplayScreen() {
   const [controlMode, setControlMode] = useState<ControlMode>('control');
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [keyboardText, setKeyboardText] = useState('');
+  const [keyboardBusy, setKeyboardBusy] = useState(false);
   const [controlError, setControlError] = useState<string | undefined>();
   const [lastAction, setLastAction] = useState<string | undefined>();
   const [tap, setTap] = useState<{ x: number; y: number; serial: number } | null>(null);
@@ -229,6 +246,40 @@ export default function RemoteDisplayScreen() {
     });
   };
 
+  const submitKeyboardText = async () => {
+    const text = keyboardText.trim();
+    if (!text || keyboardBusy || !selected || !keyboardSupported || !connected) return;
+    setKeyboardBusy(true);
+    setControlError(undefined);
+    try {
+      const accepted = await actions.typeScreenText(selected.id, text);
+      if (!accepted) { setControlError('Host 未接受这次文字输入'); return; }
+      setKeyboardText('');
+      setLastAction('已向电脑输入文字');
+      if (hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined);
+    } catch (cause) {
+      setControlError(describeError(cause));
+    } finally {
+      setKeyboardBusy(false);
+    }
+  };
+
+  const pressRemoteKey = async (key: ScreenKey) => {
+    if (keyboardBusy || !selected || !keyboardSupported || !connected) return;
+    setKeyboardBusy(true);
+    setControlError(undefined);
+    try {
+      const accepted = await actions.pressScreenKey(selected.id, key);
+      if (!accepted) { setControlError('Host 未接受这个按键'); return; }
+      const item = REMOTE_KEYS.find((entry) => entry.key === key);
+      setLastAction('已发送按键 ' + (item?.label ?? key));
+    } catch (cause) {
+      setControlError(describeError(cause));
+    } finally {
+      setKeyboardBusy(false);
+    }
+  };
+
   const toggleControlMode = () => {
     setControlMode((mode) => mode === 'control' ? 'view' : 'control');
     setControlError(undefined);
@@ -268,7 +319,7 @@ export default function RemoteDisplayScreen() {
         <View className="flex-row items-center justify-between gap-2 px-4 pb-3 pt-2">
           <Text numberOfLines={1} className="shrink text-[23px] font-semibold italic tracking-tight text-foreground">DSH Remote</Text>
           <View className="flex-row items-center gap-0.5">
-            <Button size="icon" variant="ghost" icon={KeyboardIcon} accessibilityLabel="显示操作说明" className="h-10 w-10 rounded-full" onPress={() => setShowHelp((value) => !value)} />
+            <Button size="icon" variant="ghost" icon={KeyboardIcon} accessibilityLabel={keyboardSupported ? '打开手机输入法' : '显示操作说明'} className="h-10 w-10 rounded-full" onPress={() => { if (!keyboardSupported) { setShowHelp((value) => !value); return; } setKeyboardOpen((value) => !value); setShowHelp(false); }} />
             <Button size="icon" variant="ghost" icon={ClockIcon} accessibilityLabel="立即刷新屏幕画面" className="h-10 w-10 rounded-full" onPress={refreshFrame} />
             <Button size="icon" variant="ghost" icon={ScanIcon} accessibilityLabel="重新检测显示器" className="h-10 w-10 rounded-full" onPress={retry} />
             <Button size="icon" variant="ghost" icon={SettingsIcon} accessibilityLabel="打开设置" className="h-10 w-10 rounded-full" onPress={() => router.push('/settings')} />
@@ -404,7 +455,48 @@ export default function RemoteDisplayScreen() {
           <Button size="sm" variant="secondary" endIcon={ChevronDownIcon} onPress={scrollToBottom} accessibilityLabel="回到底部" className="h-9 rounded-full px-3">回到底部</Button>
         </View>
 
-        <View className="mx-4 mb-3 mt-3 min-h-[240px] flex-1 overflow-hidden rounded-[28px] border border-border bg-surface">
+        {keyboardOpen && keyboardSupported ? (
+          <View className="mx-4 mb-3 mt-3 min-h-[240px] flex-1 overflow-hidden rounded-[28px] border border-border bg-surface">
+            <View className="flex-1 gap-3 p-4">
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="flex-row items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5">
+                  <KeyboardIcon size={16} color={muted} />
+                  <Text className="text-xs font-medium text-foreground">手机输入法</Text>
+                </View>
+                <Button size="icon" variant="ghost" icon={CloseIcon} accessibilityLabel="关闭手机输入法" className="h-9 w-9 rounded-full" onPress={() => setKeyboardOpen(false)} />
+              </View>
+              <Text className="text-xs leading-5 text-muted">点按屏幕可让电脑窗口获得焦点，输入文字后发送到电脑当前光标。</Text>
+              <View className="flex-row items-center gap-2">
+                <TextInput
+                  autoFocus
+                  value={keyboardText}
+                  onChangeText={setKeyboardText}
+                  editable={keyboardSupported && connected && !keyboardBusy}
+                  placeholder="输入文字发送到电脑"
+                  placeholderTextColor={muted}
+                  returnKeyType="send"
+                  onSubmitEditing={() => void submitKeyboardText()}
+                  onFocus={scrollToBottom}
+                  accessibilityLabel="输入要发送到电脑的文字"
+                  className="min-h-12 flex-1 rounded-full border border-border-strong bg-background px-4 text-sm text-foreground"
+                />
+                <Button size="icon" variant="primary" icon={ArrowUpIcon} accessibilityLabel="发送文字到电脑" disabled={keyboardBusy || keyboardText.trim().length === 0 || !connected} onPress={() => void submitKeyboardText()} className="h-11 w-11 rounded-full" />
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {REMOTE_KEYS.map((item) => (
+                  <Button key={item.key} size="sm" variant="secondary" disabled={keyboardBusy || !connected} onPress={() => void pressRemoteKey(item.key)} className="min-h-9 rounded-full px-3">
+                    {item.label}
+                  </Button>
+                ))}
+              </ScrollView>
+              {lastAction ? <Text className="text-xs text-muted">{lastAction}</Text> : null}
+              {controlError ? <Text className="text-xs leading-5 text-destructive">{controlError}</Text> : null}
+              <View className="flex-1" />
+              <Text className="text-[11px] text-muted">手机输入法会把文字发送到电脑当前焦点窗口。</Text>
+            </View>
+          </View>
+        ) : (
+          <View className="mx-4 mb-3 mt-3 min-h-[240px] flex-1 overflow-hidden rounded-[28px] border border-border bg-surface">
           <View className="flex-1 p-4">
             <View className="flex-row items-start justify-between gap-3">
               <View className="min-w-0 flex-1">
@@ -439,6 +531,7 @@ export default function RemoteDisplayScreen() {
             </Button>
           </View>
         </View>
+        )}
       </ScrollView>
     </ScreenFrame>
   );

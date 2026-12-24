@@ -67,6 +67,7 @@ export const MonitorIcon = fromFeather('monitor');
 export const FolderPlusIcon = fromFeather('folder-plus');
 export const BellIcon = fromFeather('bell');
 export const MousePointerIcon = fromFeather('mouse-pointer');
+export const ArrowUpIcon = fromFeather('arrow-up');
 
 export const BranchIcon = fromMaterial('BranchIcon');
 export const UsageIcon = fromMaterial('UsageIcon');

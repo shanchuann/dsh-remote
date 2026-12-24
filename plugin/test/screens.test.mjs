@@ -28,11 +28,15 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9, 0x01, 0x02]);
   let disposed = 0;
   const clicks = [];
+  const typed = [];
+  const keys = [];
   const screens = {
     supported: true,
     async list() { return [{ id: "screen-0", name: "DISPLAY1", primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { id: "screen-1", name: "DISPLAY2", primary: false, x: 1920, y: 0, width: 2560, height: 1440 }]; },
     async capture(id) { if (id !== "screen-0") { const error = new Error("显示器不存在，请刷新显示器列表"); error.code = "invalid-argument"; throw error; } return jpeg; },
     async click(id, x, y, button) { clicks.push([id, x, y, button]); if (id === "screen-9") { const error = new Error("显示器不存在，请刷新显示器列表"); error.code = "invalid-argument"; throw error; } },
+    async typeText(id, text) { typed.push([id, text]); },
+    async pressKey(id, key) { keys.push([id, key]); },
     dispose() { disposed += 1; }
   };
   const harness = await startHarness({ screenCapture: screens });
@@ -43,6 +47,7 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     const host = await request(harness.baseUrl, "/v1/host", { token: paired.token });
     assert.equal(host.body.capabilities.screens, true);
     assert.equal(host.body.capabilities.screenInput, true);
+    assert.equal(host.body.capabilities.screenKeyboard, true);
     const listed = await request(harness.baseUrl, "/v1/screens", { token: paired.token });
     assert.equal(listed.status, 200);
     assert.deepEqual(listed.body.screens.map((item) => item.id), ["screen-0", "screen-1"]);
@@ -75,5 +80,21 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     assert.equal(missingScreen.status, 400);
     const unauthClick = await request(harness.baseUrl, "/v1/screens/screen-0/click", { method: "POST", body: { x: 0, y: 0 } });
     assert.equal(unauthClick.status, 401);
+    const typedResponse = await request(harness.baseUrl, "/v1/screens/screen-0/type", { token: paired.token, method: "POST", body: { text: "你好 DSH" } });
+    assert.equal(typedResponse.status, 200);
+    assert.deepEqual(typedResponse.body, { typed: true });
+    assert.deepEqual(typed[0], ["screen-0", "你好 DSH"]);
+    for (const badText of [{}, { text: "" }, { text: "x".repeat(2001) }]) {
+      const bad = await request(harness.baseUrl, "/v1/screens/screen-0/type", { token: paired.token, method: "POST", body: badText });
+      assert.equal(bad.status, 400);
+    }
+    const keyResponse = await request(harness.baseUrl, "/v1/screens/screen-0/key", { token: paired.token, method: "POST", body: { key: "enter" } });
+    assert.equal(keyResponse.status, 200);
+    assert.deepEqual(keyResponse.body, { pressed: true });
+    assert.deepEqual(keys[0], ["screen-0", "enter"]);
+    const badKey = await request(harness.baseUrl, "/v1/screens/screen-0/key", { token: paired.token, method: "POST", body: { key: "ctrl-alt-delete" } });
+    assert.equal(badKey.status, 400);
+    const unauthType = await request(harness.baseUrl, "/v1/screens/screen-0/type", { method: "POST", body: { text: "x" } });
+    assert.equal(unauthType.status, 401);
   } finally { await harness.close(); assert.equal(disposed, 1); }
 });

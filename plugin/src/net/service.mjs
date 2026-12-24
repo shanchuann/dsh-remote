@@ -27,6 +27,7 @@ const DEFAULT_CAPABILITIES = Object.freeze({
   attachments: false,
   screens: false,
   screenInput: false,
+  screenKeyboard: false,
   wireguard: false,
   images: true,
   queueActions: false
@@ -211,7 +212,7 @@ export class RemoteService {
       platform: asString(isRecord(raw) ? raw.platform : undefined) ?? process.platform,
       dshVersion: asString(isRecord(raw) ? raw.dshVersion : undefined) ?? "unknown",
       defaultCwd: asString(isRecord(raw) ? raw.defaultCwd : undefined) ?? process.cwd(),
-      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, screenInput: this.screens?.supported === true && typeof this.screens.click === "function", wireguard: this.vpn?.configured === true }
+      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, screenInput: this.screens?.supported === true && typeof this.screens.click === "function", screenKeyboard: this.screens?.supported === true && typeof this.screens.typeText === "function" && typeof this.screens.pressKey === "function", wireguard: this.vpn?.configured === true }
     };
   }
 
@@ -528,6 +529,32 @@ export class RemoteService {
     catch (error) {
       if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
       throw apiError("stream-unavailable", error?.message ?? "无法点击电脑屏幕");
+    }
+  }
+
+  /** POST /v1/screens/:id/type — type Unicode text into the focused desktop window. */
+  async typeScreenText(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.typeText !== "function") throw apiError("feature-unavailable", "Host 未启用远程文字输入");
+    const id = requireString(screenId, "screenId", 32);
+    const text = body?.text;
+    if (typeof text !== "string" || text.length === 0 || text.length > 2000) throw apiError("invalid-argument", "text must be a string of 1–2000 characters");
+    try { await this.screens.typeText(id, text); return { typed: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法向电脑输入文字");
+    }
+  }
+
+  /** POST /v1/screens/:id/key — press one named desktop key in the focused window. */
+  async pressScreenKey(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.pressKey !== "function") throw apiError("feature-unavailable", "Host 未启用远程按键");
+    const id = requireString(screenId, "screenId", 32);
+    const key = body?.key;
+    if (typeof key !== "string" || !["enter","tab","escape","backspace","delete","up","down","left","right","home","end"].includes(key)) throw apiError("invalid-argument", "unsupported key");
+    try { await this.screens.pressKey(id, key); return { pressed: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法向电脑发送按键");
     }
   }
 
