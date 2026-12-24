@@ -17,7 +17,7 @@ function harness() {
   class FakeClient {
     static latest;
     static healthError;
-    constructor() { FakeClient.latest = this; this.handlers = new Map(); this.closed = []; this.opened = []; }
+    constructor(options) { FakeClient.latest = this; this.baseUrl = options?.baseUrl; this.handlers = new Map(); this.closed = []; this.opened = []; }
     on(kind, callback) { const list = this.handlers.get(kind) ?? new Set(); list.add(callback); this.handlers.set(kind, list); return () => list.delete(callback); }
     emit(kind, data) { for (const callback of this.handlers.get(kind) ?? []) callback(data); }
     async health() { if (FakeClient.healthError) throw FakeClient.healthError; return { protocol: 1 }; }
@@ -41,7 +41,7 @@ function harness() {
     './client': { RemoteClient: FakeClient }, './config': config,
     zustand: { create: () => (init) => createStore(init) },
   })('store');
-  return { store, actions: store.getState().actions, FakeClient, token: () => token, getActiveToken };
+  return { store, actions: store.getState().actions, FakeClient, token: () => token, meta: () => meta, setMeta: (value) => { meta = value; }, getActiveToken };
 }
 
 test('HTTP deadline covers a stalled response body for REST and pairing', async () => {
@@ -120,6 +120,102 @@ test('launch and foreground restore share one in-flight connection', async () =>
   health.resolve({ protocol: 1 });
   assert.equal(await first, true);
   assert.equal(requests, 1);
+});
+
+test('external abort cancels a pending request even when fetch ignores its signal', async () => {
+  let aborted = 0;
+  const fetchImpl = async (_url, options) => {
+    options.signal.addEventListener('abort', () => aborted++);
+    return new Promise(() => {});
+  };
+  const client = new RemoteClient({ baseUrl: 'http://localhost', fetchImpl, timeoutMs: 60000 });
+  const controller = new AbortController();
+  const pending = client.health(controller.signal);
+  controller.abort();
+  await assert.rejects(pending, (error) => error.code === 'aborted');
+  assert.equal(aborted, 1);
+  const already = new AbortController();
+  already.abort();
+  await assert.rejects(client.host(already.signal), (error) => error.code === 'aborted');
+});
+
+test('cancelling a pending restore returns to idle, keeps pairing, and ignores the late response', async () => {
+  const h = harness();
+  const health = deferred();
+  let requests = 0;
+  h.FakeClient.prototype.health = () => { requests++; return health.promise; };
+  const pending = h.actions.restore();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.equal(h.store.getState().connection.status, 'connecting');
+  h.actions.cancelRestore();
+  assert.equal(h.store.getState().connection.status, 'idle');
+  assert.equal(h.store.getState().connection.error, undefined);
+  assert.equal(h.token(), 'saved-token');
+  assert.equal(h.meta().baseUrl, 'http://localhost:18890');
+  assert.equal(h.getActiveToken(), null);
+  // Foregrounding after a cancel must not silently restart the same restore.
+  await h.actions.resume();
+  assert.equal(requests, 1);
+  health.resolve({ protocol: 1 });
+  assert.equal(await pending, false);
+  assert.equal(h.store.getState().connection.status, 'idle');
+  // An explicit retry starts a fresh attempt rather than reusing the cancelled run.
+  const retried = h.actions.restore();
+  assert.notEqual(retried, pending);
+  assert.equal(await retried, true);
+  assert.equal(h.store.getState().connection.status, 'connected');
+  assert.ok(requests >= 2);
+});
+
+test('restore prefers the saved LAN address and keeps Tailscale as its fallback', async () => {
+  const h = harness();
+  const lan = 'http://192.168.1.23:8790';
+  const tailscale = 'http://100.80.1.2:8790';
+  h.setMeta({ baseUrl: lan, altBaseUrl: tailscale, deviceId: 'phone', deviceName: '测试手机' });
+  const attempts = [];
+  h.FakeClient.prototype.health = async function () { attempts.push(this.baseUrl); return { protocol: 1 }; };
+  assert.equal(await h.actions.restore(), true);
+  assert.deepEqual(attempts, [lan]);
+  assert.equal(h.store.getState().connection.baseUrl, lan);
+  assert.equal(h.meta().baseUrl, lan);
+  assert.equal(h.meta().altBaseUrl, tailscale);
+  assert.equal(h.meta().deviceId, 'phone');
+  assert.equal(h.meta().deviceName, '测试手机');
+});
+
+test('restore falls back from unreachable LAN to Tailscale and saves the working route', async () => {
+  const h = harness();
+  const lan = 'http://192.168.1.23:8790';
+  const tailscale = 'http://100.80.1.2:8790';
+  h.setMeta({ baseUrl: lan, altBaseUrl: tailscale, deviceId: 'phone', deviceName: '测试手机' });
+  const attempts = [];
+  h.FakeClient.prototype.health = async function () {
+    attempts.push(this.baseUrl);
+    if (this.baseUrl === lan) throw new ApiError(0, 'network', '网络请求失败');
+    return { protocol: 1 };
+  };
+  assert.equal(await h.actions.restore(), true);
+  assert.deepEqual(attempts, [lan, tailscale]);
+  assert.equal(h.store.getState().connection.status, 'connected');
+  assert.equal(h.store.getState().connection.baseUrl, tailscale);
+  assert.equal(h.meta().baseUrl, tailscale);
+  assert.equal(h.meta().altBaseUrl, lan);
+  assert.equal(h.meta().deviceId, 'phone');
+  assert.equal(h.meta().deviceName, '测试手机');
+  assert.equal(h.token(), 'saved-token');
+  assert.equal(h.getActiveToken(), 'saved-token');
+});
+
+test('restore stops on an invalid token without probing the fallback address', async () => {
+  const h = harness();
+  const lan = 'http://192.168.1.23:8790';
+  h.setMeta({ baseUrl: lan, altBaseUrl: 'http://100.80.1.2:8790', deviceId: 'phone', deviceName: '测试手机' });
+  const attempts = [];
+  h.FakeClient.prototype.health = async function () { attempts.push(this.baseUrl); throw new ApiError(401, 'unauthorized'); };
+  assert.equal(await h.actions.restore(), false);
+  assert.deepEqual(attempts, [lan]);
+  assert.equal(h.token(), null);
+  assert.equal(h.store.getState().connection.needsPairing, true);
 });
 
 test('Host refresh updates both version displays and ignores responses after disconnect', async () => {
@@ -290,5 +386,18 @@ test('task projections survive a truncated snapshot and receive real team/todo u
   c.emit('event', { sessionId: 'a', event: event(104, 'turn/start') });
   assert.equal(h.store.getState().current.todos, undefined);
   assert.equal(h.store.getState().current.teamTasks.length, 1);
+  await h.actions.disconnect();
+});
+test('busy prompts preserve queue and steer modes and mark their delivery state', async () => {
+  const h = harness(); await h.actions.restore(); await h.actions.openSession('a');
+  const calls = [];
+  h.FakeClient.latest.prompt = async (sessionId, payload) => { calls.push({ sessionId, payload }); return { accepted: true }; };
+  await h.actions.sendPrompt('later', { mode: 'queue' });
+  await h.actions.sendPrompt('now', { mode: 'steer' });
+  await h.actions.sendPrompt('default');
+  assert.deepEqual(calls.map((call) => call.payload.mode), ['queue', 'steer', 'queue']);
+  const pending = h.store.getState().current.pendingUser;
+  assert.deepEqual(pending.map((item) => item.status), ['queued', 'steered', 'queued']);
+  assert.equal(calls[1].payload.content[0].text, 'now');
   await h.actions.disconnect();
 });

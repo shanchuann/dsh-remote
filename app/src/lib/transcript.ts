@@ -93,7 +93,7 @@ export interface TranscriptPendingUser {
   requestId: string;
   text: string;
   time?: number;
-  status?: "sending" | "failed";
+  status?: "sending" | "queued" | "steered" | "failed";
   images?: TranscriptImage[];
 }
 
@@ -113,6 +113,8 @@ export type TranscriptItem =
       time: number;
       pending?: boolean;
       failed?: boolean;
+      /** Delivery stage of an unconfirmed optimistic message. */
+      pendingStatus?: "sending" | "queued" | "steered";
     }
   | {
       kind: "assistant";
@@ -842,6 +844,9 @@ function finishTranscript(
       time: asNumber(pending.time) ?? lastTime,
       pending: true,
       failed: pending.status === 'failed',
+      ...(pending.status === 'queued' || pending.status === 'steered' || pending.status === 'sending'
+        ? { pendingStatus: pending.status }
+        : {}),
       ...(pending.images?.length ? { images: pending.images } : {}),
     });
   }

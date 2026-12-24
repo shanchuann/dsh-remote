@@ -4,6 +4,7 @@ import { FlatList, Pressable, ScrollView, Text, View, useWindowDimensions } from
 import VirtualizedLists from '@react-native/virtualized-lists';
 import * as Clipboard from 'expo-clipboard';
 import { useResolveClassNames } from 'uniwind';
+import { useSelectionColor } from '../../hooks/use-selection-color';
 import { useCodeTokens } from '../../primitives/code-tokens';
 import { CheckIcon, DocsIcon } from '../common/icons';
 import { parseDiff } from './diff';
@@ -22,6 +23,7 @@ export function CodeBlock({ code, language = 'text', filename, status = 'complet
   const { fontScale } = useWindowDimensions();
   const lineHeight = 21 * fontScale;
   const { color: muted } = useResolveClassNames('text-muted');
+  const selectionColor = useSelectionColor();
   const diff = language === 'diff' || language === 'patch' || /^diff --git |^@@ -\d/m.test(code);
   const rows = useMemo(() => diff ? parseDiff(code) : [], [code, diff]);
   const tokens = useCodeTokens(code, diff ? 'text' : language, status !== 'streaming');
@@ -44,12 +46,12 @@ export function CodeBlock({ code, language = 'text', filename, status = 'complet
               return diff ? (
               <View key={i} className={'flex-row border-l-2 py-0.5 ' + (row.kind === 'add' ? 'border-success bg-success/10' : row.kind === 'del' ? 'border-destructive bg-destructive/10' : 'border-transparent')}>
                 <Text className="font-mono text-muted" style={numberStyle}>{row.old ?? ''}</Text><Text className="font-mono text-muted" style={numberStyle}>{row.current ?? ''}</Text>
-                <Text selectable className="font-mono text-foreground" style={textStyle}>{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ' '}{row.changed !== undefined ? <>{row.prefix}<Text className={row.kind === 'add' ? 'bg-success/20' : 'bg-destructive/20'}>{row.changed}</Text>{row.suffix}</> : row.text || ' '}</Text>
+                <Text selectable selectionColor={selectionColor} className="font-mono text-foreground" style={textStyle}>{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ' '}{row.changed !== undefined ? <>{row.prefix}<Text className={row.kind === 'add' ? 'bg-success/20' : 'bg-destructive/20'}>{row.changed}</Text>{row.suffix}</> : row.text || ' '}</Text>
               </View>
               ) : (
               <View key={i} className={'flex-row py-0.5 ' + (highlightLines.includes(i + 1) ? 'bg-primary/10' : '')}>
                 {showLineNumbers ? <Text className="font-mono text-muted" style={numberStyle}>{i + 1}</Text> : null}
-                <Text selectable className="font-mono text-foreground" style={textStyle}>{line.map((token, n) => <Text key={n} style={{ color: token.color }}>{token.content || ' '}</Text>)}</Text>
+                <Text selectable selectionColor={selectionColor} className="font-mono text-foreground" style={textStyle}>{line.map((token, n) => <Text key={n} style={{ color: token.color }}>{token.content || ' '}</Text>)}</Text>
               </View>
               );
             };

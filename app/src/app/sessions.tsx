@@ -4,12 +4,14 @@
  */
 
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { BlurTargetView } from 'expo-blur';
 import { useResolveClassNames } from 'uniwind';
 
 import { Button } from '../components/button';
 import { AppButton } from '../components/common/app-button';
+import { BlurFadeEdge } from '../components/common/blur-fade-edge';
 import { ConnectionBadge } from '../components/common/connection-badge';
 import { EmptyState } from '../components/common/empty-state';
 import { ErrorBanner } from '../components/common/error-banner';
@@ -43,6 +45,7 @@ export default function SessionsScreen() {
   const { color: primaryColor } = useResolveClassNames('text-primary');
   const { color: destructiveColor } = useResolveClassNames('text-destructive');
   const { backgroundColor: surfaceColor } = useResolveClassNames('bg-surface');
+  const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | undefined>();
@@ -125,12 +128,14 @@ export default function SessionsScreen() {
         </View>
       ) : null}
 
-      <FlatList
+      <View className="flex-1">
+        <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
+        <FlatList
         data={projects}
         className="flex-1"
         extraData={expanded}
         keyExtractor={(item) => item.id}
-        contentContainerClassName="px-4 pb-4"
+        contentContainerClassName="px-4 pb-8 pt-7"
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -223,9 +228,13 @@ export default function SessionsScreen() {
             ) : null}
           </View>
         )}
-      />
+        />
+        </BlurTargetView>
+        <BlurFadeEdge blurTarget={blurTarget} edge="top" height={28} style={{ position: 'absolute', top: 0, left: 0, right: 0 }} />
+        <BlurFadeEdge blurTarget={blurTarget} edge="bottom" height={28} style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }} />
+      </View>
 
-      <View className="border-t border-border bg-background px-4 pb-3 pt-3">
+      <View className="bg-background px-4 pb-3 pt-3">
         {!connected ? (
           <Text className="pb-2 text-center text-[11px] text-muted">
             断线中，连接恢复后可继续操作

@@ -20,6 +20,7 @@ import Animated, {
 import { useResolveClassNames } from "uniwind";
 import { usePresence } from "../../hooks/use-presence";
 import { useReducedMotionPreference } from "../../hooks/use-reduced-motion";
+import { useSelectionColor } from "../../hooks/use-selection-color";
 import {
   ArrowUpGlyph,
   CrossGlyph,
@@ -285,6 +286,7 @@ export function PromptInput({
   const { color: onPrimary } = useResolveClassNames("text-on-primary");
   const { color: foreground } = useResolveClassNames("text-foreground");
   const { color: muted } = useResolveClassNames("text-muted");
+  const selectionColor = useSelectionColor();
 
   const trimmed = value.trim();
   const canSubmit =
@@ -484,7 +486,7 @@ export function PromptInput({
       scrollEnabled={contentHeight > maxRows * LINE_HEIGHT}
       placeholderTextColor={muted}
       cursorColor={foreground}
-      selectionColor={foreground}
+      selectionColor={selectionColor}
       className="text-[16px] text-foreground"
       style={[
         styles.field,

@@ -7,7 +7,7 @@ DSH Remote 通过局域网直连或 Tailscale 访问电脑上的 DSH。远程访
 1. 电脑和手机都安装 [Tailscale](https://tailscale.com/download)，加入同一 tailnet，确认两端处于 Connected。tailnet 的访问策略需允许手机访问电脑的 TCP 8790。
 2. 保持电脑上的 DSH 运行，安装本项目新版 Host 插件。默认监听 `0.0.0.0:8790`，同时接受局域网和 Tailscale 网卡请求。
 3. 打开 **DSH → 设置 → 远程控制**，或在电脑访问 <http://127.0.0.1:8790/pair>。
-4. 页面显示电脑的 Tailscale 地址。二维码优先使用 Tailscale 地址，并携带可识别的物理局域网备用地址；手机先尝试主地址，主地址连接失败后再尝试备用地址。
+4. 页面显示电脑的 Tailscale 地址。二维码优先使用可识别的物理局域网地址，并携带 Tailscale 备用地址；手机先尝试局域网直连，局域网不可达（网络错误或超时）时再自动尝试 Tailscale。没有可用局域网地址时直接使用 Tailscale。
 5. 手机保持 Tailscale 已连接，打开 DSH Remote 扫码。也可手动填写 `http://<电脑的 Tailscale IPv4>:8790` 和页面上的当前六位配对码。Host 地址只填到端口，不加 `/pair` 或 `/v1/health`。
 6. 关闭手机 Wi-Fi，使用移动数据打开会话、发送消息，并确认流式回复与重连。
 
@@ -62,7 +62,7 @@ http://<电脑的 Tailscale IPv4>:8790/v1/health
 | 浏览器也超时 | 检查 DSH 是否运行、电脑是否休眠、Host 是否监听 8790，以及系统防火墙、Tailscale 入站开关和 tailnet 访问策略。设备在线不代表应用端口可达。 |
 | 配对码错误或过期 | 在电脑页面读取当前配对码。配对成功后，原配对码失效。 |
 | 不确定是否需要 DNS | 直接使用 Tailscale IP 时无需启用 DNS；使用 MagicDNS 设备名时才需要域名解析。 |
-| 切换网络后断线 | 确认手机 Tailscale 保持连接后重试，App 会尝试恢复已保存地址的连接。 |
+| 切换网络后断线 | 确认手机 Tailscale 保持连接后重试，App 会先尝试保存的局域网地址，不可达时自动回退到保存的 Tailscale 备用地址；恢复期间可点“取消”返回连接页重新扫码。 |
 
 官方说明：[设备连接](https://tailscale.com/docs/how-to/connect-to-devices)、[Android App 分流](https://tailscale.com/docs/features/client/android-app-split-tunneling)。
 

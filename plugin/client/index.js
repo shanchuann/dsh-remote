@@ -199,7 +199,7 @@ window.__ModuleLoader__.load({
       var now = data.serverTime + (Date.now() - loadedAtRef.current);
       var remaining = Math.max(0, Math.round((data.pairing.expiresAt - now) / 1000));
       var lanQr = qrDataUri(data.qrSvg);
-      var primaryAddress = data.tailscaleUrl || (data.addresses[0] && data.addresses[0].url) || "";
+      var primaryAddress = (data.addresses[0] && data.addresses[0].url) || data.tailscaleUrl || "";
       var latestDevices = data.devices.slice().sort(function (left, right) {
         return (right.lastSeenAt || right.createdAt || 0) - (left.lastSeenAt || left.createdAt || 0);
       }).slice(0, 5);
@@ -230,13 +230,13 @@ window.__ModuleLoader__.load({
                 h(Button, { primary: true, onClick: function () { void copyText(data.pairing.code, "配对码"); } }, copied === "配对码" ? "已复制配对码" : "复制配对码"),
                 h(Button, { disabled: !primaryAddress, onClick: function () { void copyText(primaryAddress, "Host 地址"); } }, copied === "Host 地址" ? "已复制地址" : "复制 Host 地址"),
               ),
-              h(Muted, null, "远程访问请先连接 Tailscale。二维码优先使用 Tailscale 地址，局域网作为备用。"),
+              h(Muted, null, "局域网优先直连，局域网不可达时自动尝试 Tailscale 备用地址。远程访问请先连接 Tailscale。"),
             ),
           ),
         ),
 
         h(Card, null,
-          h("div", { className: "remote-section-heading" }, h("h3", null, "Host 地址"), h(Muted, null, "Tailscale / 局域网")),
+          h("div", { className: "remote-section-heading" }, h("h3", null, "Host 地址"), h(Muted, null, "局域网 / Tailscale")),
           data.addresses.length === 0
             ? h(Muted, null, "暂无可用网卡地址")
             : data.addresses.map(function (entry) {
@@ -258,7 +258,7 @@ window.__ModuleLoader__.load({
                   h(Button, { onClick: function () { void copyText(data.tailscaleUrl, "Tailscale 地址"); } }, copied === "Tailscale 地址" ? "已复制地址" : "复制 Tailscale 地址"),
                 ),
                 h("div", { className: "remote-tips" },
-                h(Muted, null, "已写入上方二维码。手机与电脑需加入同一 Tailscale 网络，且允许访问此端口。"),
+                h(Muted, null, "已写入上方二维码。局域网可用时优先直连，局域网不可达时 App 自动尝试此 Tailscale 地址；手机与电脑需加入同一 Tailscale 网络，且允许访问此端口。"),
                 h(Muted, null, "使用 IP 地址不需要开启 Tailscale DNS。若浏览器能访问而 App 超时，请检查 App 分流是否允许 DSH Remote 使用 Tailscale。"),
                 ),
               )

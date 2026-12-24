@@ -12,6 +12,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { randomUuid } from './ids';
+import { tryNormalizeBaseUrl } from './pairing';
 import { normalizeClientTimeZone } from './timezone';
 import type { StoredConnectionMeta } from './types';
 
@@ -64,8 +65,10 @@ export async function loadConnectionMeta(): Promise<StoredConnectionMeta | null>
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredConnectionMeta> | null;
     if (!parsed || typeof parsed.baseUrl !== 'string' || parsed.baseUrl === '') return null;
+    const altBaseUrl = typeof parsed.altBaseUrl === 'string' ? tryNormalizeBaseUrl(parsed.altBaseUrl) : null;
     return {
       baseUrl: parsed.baseUrl,
+      ...(altBaseUrl && altBaseUrl !== parsed.baseUrl ? { altBaseUrl } : {}),
       deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : randomUuid(),
       deviceName:
         typeof parsed.deviceName === 'string' && parsed.deviceName ? parsed.deviceName : defaultDeviceName(),

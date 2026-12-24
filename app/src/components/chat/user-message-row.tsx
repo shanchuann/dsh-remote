@@ -46,7 +46,15 @@ export function UserMessageRow({
           >
             <Text className="text-[11px] text-destructive">发送失败，点按重试</Text>
           </Pressable>
-        ) : item.pending ? <Text className="text-xs text-muted">发送中…</Text> : time ? (
+        ) : item.pending ? (
+          <Text className="text-xs text-muted">
+            {item.pendingStatus === "queued"
+              ? "已排队 · 当前回复结束后发送"
+              : item.pendingStatus === "steered"
+                ? "已同步插入 · 等待接收"
+                : "发送中…"}
+          </Text>
+        ) : time ? (
           <Text className="text-[10px] text-muted/70">{time}</Text>
         ) : null}
       </MessageContent>

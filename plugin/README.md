@@ -50,7 +50,7 @@ node plugin/scripts/uninstall.mjs --yes
 
 ## 连接
 
-局域网下，手机和电脑接入同一网络，使用电脑的局域网地址配对。异地访问时，两端安装 Tailscale、加入同一 tailnet，并保持已连接；Host 插件从 0.1.16 起自动识别 Tailscale IPv4，二维码优先使用该地址，并携带局域网备用地址。
+局域网下，手机和电脑接入同一网络，使用电脑的局域网地址配对。异地访问时，两端安装 Tailscale、加入同一 tailnet，并保持已连接；Host 插件从 0.1.16 起自动识别 Tailscale IPv4。二维码优先使用物理局域网地址，并把 Tailscale 地址作为备用一并写入；手机先尝试局域网，不可达时自动改用 Tailscale。
 
 手机可扫描二维码，或手动填写 `http://<电脑的 Tailscale IPv4>:8790` 和当前六位配对码。直接使用 IP 地址不依赖 Tailscale DNS。浏览器能连接、App 超时时，检查 App 中保存的地址及 Tailscale 应用分流设置。
 

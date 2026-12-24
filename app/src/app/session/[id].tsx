@@ -1,6 +1,6 @@
 import { MessageActionsProvider } from '../../components/chat/message-actions';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { View, type LayoutChangeEvent } from "react-native";
 import { BlurTargetView } from "expo-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -35,9 +35,11 @@ import type { ModelSelection, PromptImage } from "../../lib/types";
 import { createTranscriptProjector } from "../../lib/transcript";
 import { sessionSubagents } from "../../lib/projects";
 import { TaskPanel } from "../../components/chat/task-panel";
+import { BlurFadeEdge } from "../../components/common/blur-fade-edge";
 import { SessionFilesProvider } from "../../components/chat/session-files";
 import { SubagentSheet } from "../../components/chat/subagent-sheet";
-import { taskPanelMaxHeight } from '../../lib/chat-layout';
+import { RunStartProvider } from "../../components/loading-states";
+import { loadSendMode, saveSendMode, type SendMode } from "../../lib/send-mode";
 
 /** Resolves expo-router's string | string[] param into a plain id. */
 function useSessionIdParam(): string | undefined {
@@ -67,10 +69,7 @@ export default function SessionScreen() {
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const insets = useSafeAreaInsets();
   const [headerHeight, setHeaderHeight] = useState(insets.top + 56);
-  const { height: windowHeight } = useWindowDimensions();
-  const [viewportHeight, setViewportHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
-  const [controlsHeight, setControlsHeight] = useState(96);
   const listRef = useRef<MessageScrollerHandle>(null);
   /** Whether the list is pinned to the newest message (message-scroller's state). */
   const followingRef = useRef(true);
@@ -102,8 +101,19 @@ export default function SessionScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [subagentsOpen, setSubagentsOpen] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
-  const [answering, setAnswering] = useState<string | null>(null);
+  const [answering, setAnswering] = useState<{ id: string; decision: "allow" | "reject" } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [sendMode, setSendModeState] = useState<SendMode>("queue");
+
+  useEffect(() => {
+    let active = true;
+    void loadSendMode().then((mode) => { if (active) setSendModeState(mode); });
+    return () => { active = false; };
+  }, []);
+  const setSendMode = useCallback((mode: SendMode) => {
+    setSendModeState(mode);
+    void saveSendMode(mode);
+  }, []);
 
   const connected = connection.status === "connected";
   // Only the focused screen owns a subscription. A parent remains mounted
@@ -150,13 +160,14 @@ export default function SessionScreen() {
     return () => clearInterval(timer);
   }, [actions, connected, subagentsOpen]);
 
-  const send = (text: string, images?: PromptImage[]) => {
+  const send = useCallback((text: string, images?: PromptImage[]) => {
     const trimmed = text.trim();
     if (!trimmed && (images === undefined || images.length === 0)) return;
     setDraft("");
     listRef.current?.scrollToEnd();
-    void actions.sendPrompt(trimmed, { images });
-  };
+    // Outside a live turn both modes mean the same thing; the Host expects queue.
+    void actions.sendPrompt(trimmed, { images, mode: running ? sendMode : "queue" });
+  }, [actions, running, sendMode]);
 
   const quoteMessage = useCallback((text: string) => {
     setDraft(current => [current.trimEnd(), text.split('\n').map(line => '> ' + line).join('\n')].filter(Boolean).join('\n\n') + '\n\n');
@@ -194,11 +205,38 @@ export default function SessionScreen() {
   const answer = (decision: "allow" | "reject") => {
     if (!pendingApproval) return;
     const id = pendingApproval.id;
-    setAnswering(id);
+    setAnswering({ id, decision });
     void actions
       .answerApproval(id, decision)
-      .finally(() => setAnswering((current) => (current === id ? null : current)));
+      .finally(() => setAnswering((current) => (current?.id === id ? null : current)));
   };
+
+  const stop = useCallback(() => { void actions.cancel(); }, [actions]);
+  const handleHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+    setHeaderHeight(event.nativeEvent.layout.height);
+  }, []);
+  const openSubagents = useCallback(() => setSubagentsOpen(true), []);
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/sessions");
+  }, []);
+
+  const headerTrailing = useMemo(() => (
+    <Menu>
+      <MenuTrigger accessibilityLabel="更多选项">
+        <View className="size-12 items-center justify-center rounded-full active:bg-surface">
+          <MoreDots />
+        </View>
+      </MenuTrigger>
+      <MenuContent align="end" width={220}>
+        <MenuItem onSelect={() => setPickerOpen(true)}>切换模型</MenuItem>
+        <MenuSeparator />
+        <MenuCheckboxItem checked={showTurns} onCheckedChange={setShowTurns}>
+          显示轮次分隔
+        </MenuCheckboxItem>
+      </MenuContent>
+    </Menu>
+  ), [showTurns]);
 
   const showSkeleton = loading && items.length === 0;
   const showEmpty = !loading && !running && items.length === 0;
@@ -217,8 +255,9 @@ export default function SessionScreen() {
         className="flex-1"
         onInsetChange={handleKeyboardInset}
       >
-        <View className="flex-1" onLayout={event => setViewportHeight(event.nativeEvent.layout.height)}>
+        <View className="flex-1">
         <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
+        <RunStartProvider running={running}>
         {showSkeleton ? (
           <View className="flex-1" style={{ paddingTop: headerHeight }}><ChatSkeleton /></View>
         ) : showEmpty ? (
@@ -239,29 +278,30 @@ export default function SessionScreen() {
             onFollowChange={handleFollowChange}
           />
         )}
+        </RunStartProvider>
         </BlurTargetView>
-        {showSkeleton ? null : <View pointerEvents="box-none" className="absolute bottom-0 left-0 right-0" onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
-        <TaskPanel key={sessionId} value={todos} teamTasks={teamTasks} maxHeight={taskPanelMaxHeight(viewportHeight || windowHeight, headerHeight, controlsHeight)} />
-        <View pointerEvents="box-none" onLayout={event => setControlsHeight(event.nativeEvent.layout.height)}>
-        {pendingApproval ? (
-          <ApprovalSheet
-            approval={pendingApproval}
-            submitting={answering === pendingApproval.id}
-            pendingCount={pendingApprovals.length}
-            onAllow={() => answer("allow")}
-            onReject={() => answer("reject")}
-          />
+        {footerHeight > 0 ? (
+          <BlurFadeEdge blurTarget={blurTarget} edge="bottom" height={Math.min(footerHeight, 112)} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }} />
         ) : null}
+        {showSkeleton ? null : <View pointerEvents="box-none" className="absolute bottom-0 left-0 right-0" onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
+        <TaskPanel key={sessionId} value={todos} teamTasks={teamTasks} />
+        <View pointerEvents="box-none">
         {showSkeleton ? null : (
           <Composer
             blurTarget={blurTarget}
             value={draft}
             onValueChange={setDraft}
             onSend={send}
-            onStop={() => void actions.cancel()}
+            onStop={stop}
             running={running}
             disabled={!sessionId || connection.status !== "connected"}
-            placeholder={running ? "运行中，点右侧停止…" : "给 DSH 发消息…"}
+            sendMode={sendMode}
+            onSendModeChange={setSendMode}
+            placeholder={running
+              ? sendMode === "steer"
+                ? "运行中：发送将同步插入当前回复…"
+                : "运行中：发送将排队到下一条…"
+              : "给 DSH 发消息…"}
           />
         )}
         </View>
@@ -270,34 +310,23 @@ export default function SessionScreen() {
       </KeyboardAvoider>
       <ChatHeader
         blurTarget={blurTarget}
-        onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
+        onLayout={handleHeaderLayout}
         title={title?.trim() || "新会话"}
         subtitle={subtitle}
         subagentCount={subagents.length}
         subagentsRunning={subagents.some((agent) => agent.running)}
         running={running}
         connected={connected}
-        onBack={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace("/sessions");
-        }}
-        onPressSubagents={() => setSubagentsOpen(true)}
-        trailing={
-          <Menu>
-            <MenuTrigger accessibilityLabel="更多选项">
-              <View className="size-12 items-center justify-center rounded-full active:bg-surface">
-                <MoreDots />
-              </View>
-            </MenuTrigger>
-            <MenuContent align="end" width={220}>
-              <MenuItem onSelect={() => setPickerOpen(true)}>切换模型</MenuItem>
-              <MenuSeparator />
-              <MenuCheckboxItem checked={showTurns} onCheckedChange={setShowTurns}>
-                显示轮次分隔
-              </MenuCheckboxItem>
-            </MenuContent>
-          </Menu>
-        }
+        onBack={handleBack}
+        onPressSubagents={openSubagents}
+        trailing={headerTrailing}
+      />
+      <ApprovalSheet
+        approval={pendingApproval}
+        submitting={answering && pendingApproval && answering.id === pendingApproval.id ? answering.decision : false}
+        pendingCount={pendingApprovals.length}
+        onAllow={() => answer("allow")}
+        onReject={() => answer("reject")}
       />
       <ModelPicker
         visible={pickerOpen}

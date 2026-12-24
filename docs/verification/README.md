@@ -4,6 +4,8 @@
 
 | 记录 | 范围 |
 |---|---|
+| [Android 0.1.25 发布验证](release-0.1.25-2026-12-24.md) | 0.1.25 APK、0.1.18→0.1.19 Host、APK/模拟器检查 |
+| [移动端交互与性能整改](mobile-polish-2026-12-24.md) | 模糊渐变、鲸鱼思考动画、queue/steer、顶部 beUI 审批、键盘收尾、性能与对照文档 |
 | [DSH 0.3 模型目录兼容](dsh-0.3-model-catalog-2026-12-15.md) | 修复 `modelCatalog` 接口迁移导致的 Host 内部错误；单元测试与隔离真实宿主验证 |
 | [Android 0.1.24 连接恢复](reconnect-2026-11-13.md) | 失败重试、Host 插件版本刷新、设置入口及 APK 发布核对 |
 | [文档与示例更新](documentation-2026-11-13.md) | 四张示例图片、文档检查及 npm 候选包 |

@@ -18,6 +18,7 @@ import Svg, { Path } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
 import { usePresence } from "../../hooks/use-presence";
 import { useReducedMotionPreference } from "../../hooks/use-reduced-motion";
+import { useSelectionColor } from "../../hooks/use-selection-color";
 import {
   ChevronDownGlyph,
   CopyGlyph,
@@ -156,11 +157,11 @@ function SwapIcon({
   );
 }
 
-function wrapText(children: ReactNode, className: string) {
+function wrapText(children: ReactNode, className: string, selectionColor?: string) {
   return Children.map(children, (child) =>
     typeof child === "string" || typeof child === "number" ? (
       // Selectable, so a long press brings up the system copy and look-up menu.
-      <Text selectable className={className}>
+      <Text selectable selectionColor={selectionColor} className={className}>
         {child}
       </Text>
     ) : (
@@ -243,6 +244,7 @@ export function StreamingResponse({
   const bar = useSharedValue(streaming ? 0 : 1);
   const { color: muted } = useResolveClassNames("text-muted");
   const { color: foreground } = useResolveClassNames("text-foreground");
+  const selectionColor = useSelectionColor();
 
   const [internalSourcesOpen, setInternalSourcesOpen] =
     useState(defaultSourcesOpen);
@@ -313,7 +315,7 @@ export function StreamingResponse({
         accessibilityLiveRegion={announce && streaming ? "polite" : "none"}
         className={`gap-3 ${contentClassName}`}
       >
-        {wrapText(children, textClassName)}
+        {wrapText(children, textClassName, selectionColor)}
       </View>
       {hasActions ? (
         <Animated.View style={[styles.bar, barStyle]}>

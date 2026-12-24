@@ -55,7 +55,7 @@ DSH 的审批是 **agent 作用域的 waterfall**（`approval/request`）。插�
 - 默认监听 `0.0.0.0:8790`，接受局域网及 Tailscale 网卡请求，实际可达范围由系统网络与防火墙决定；配对码为六位数字，有效期十分钟，连续失败锁定，成功后轮换；
 - 设备 token 随机 32 字节，Host 只存 SHA-256；每设备可单独撤销；
 - `/pair` 页面只允许 loopback；
-- 局域网使用 HTTP；远程访问使用系统 Tailscale 加密网络，Host 自动发现 Tailscale IPv4，二维码优先使用该地址并携带局域网备用地址。
+- 局域网使用 HTTP；远程访问使用系统 Tailscale 加密网络，Host 自动发现 Tailscale IPv4，二维码优先使用物理局域网地址，并把 Tailscale 地址作为备用；局域网不可达时 App 自动回退到 Tailscale。
 
 ### 4. 版本兼容
 - 协议带 `protocol: 1`，`/v1/health` 与 SSE `hello` 都返回；未知事件/字段必须忽略；

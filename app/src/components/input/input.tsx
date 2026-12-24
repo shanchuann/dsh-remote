@@ -18,6 +18,7 @@ import Animated, {
 import { useResolveClassNames, useUniwind } from "uniwind";
 import { usePresence } from "../../hooks/use-presence";
 import { useReducedMotionPreference } from "../../hooks/use-reduced-motion";
+import { useSelectionColor } from "../../hooks/use-selection-color";
 import { useShake } from "../../hooks/use-shake";
 import { DrawnPath, type PathSegment } from "../../primitives/drawn-path";
 import { type IconSource, renderIcon } from "../../primitives/render-icon";
@@ -179,6 +180,7 @@ export function Input({
     useResolveClassNames("bg-destructive");
   const { backgroundColor: errorRing } =
     useResolveClassNames("bg-destructive/25");
+  const selectionColor = useSelectionColor();
 
   const borderColor =
     state === "error"
@@ -269,7 +271,7 @@ export function Input({
             aria-disabled={disabled}
             placeholderTextColor={placeholder}
             cursorColor={foreground}
-            selectionColor={foreground}
+            selectionColor={selectionColor}
             className={`h-full flex-1 text-foreground ${leftIcon != null ? "ps-10" : "ps-3.5"} ${trailing != null || success ? "pe-10" : "pe-3.5"} ${classNames?.input ?? ""}`}
             style={[styles.input, style]}
             keyboardAppearance={keyboardAppearance ?? theme}

@@ -70,10 +70,13 @@ export default function ConnectScreen() {
   const scannedRef = useRef(false);
   const submittingRef = useRef(false);
   const restoringRef = useRef<Promise<boolean> | null>(null);
+  const restoreRunRef = useRef(0);
 
   // Restore a saved pairing once per launch.
   useEffect(() => {
     let cancelled = false;
+    const runId = ++restoreRunRef.current;
+    const isCurrent = () => !cancelled && runId === restoreRunRef.current;
     const run = async () => {
       if (initialPairing?.baseUrl && initialPairing.code) {
         setPhase('form');
@@ -85,11 +88,12 @@ export default function ConnectScreen() {
         setBaseUrl((current) => current || meta.baseUrl);
         setDeviceName(meta.deviceName);
       }
+      if (!isCurrent()) return;
       try {
         const request = useRemoteStore.getState().actions.restore();
         restoringRef.current = request;
         const restored = await request;
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (restored) {
           router.replace('/sessions');
           return;
@@ -97,7 +101,7 @@ export default function ConnectScreen() {
         const latest = useRemoteStore.getState().connection;
         setPhase(meta && latest.error ? 'failed' : 'form');
       } catch (cause) {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         setError(describeError(cause));
         setPhase(meta ? 'failed' : 'form');
       }
@@ -107,6 +111,15 @@ export default function ConnectScreen() {
       cancelled = true;
     };
   }, [initialPairing?.baseUrl, initialPairing?.code, restoreAttempt]);
+
+  // Stop waiting for an unreachable saved host and show the pairing form with
+  // the saved address prefilled. Saved token and metadata stay for a later retry.
+  const cancelRestore = useCallback(() => {
+    restoreRunRef.current += 1;
+    useRemoteStore.getState().actions.cancelRestore();
+    setError(undefined);
+    setPhase('form');
+  }, []);
 
   const submit = useCallback(
     async (override?: { baseUrl?: string; altBaseUrl?: string; code?: string }) => {
@@ -203,7 +216,12 @@ export default function ConnectScreen() {
         <ScrollView contentContainerClassName="grow items-center justify-center gap-5 px-8 py-8">
           <BrandMark size={72} />
           <Text className="text-2xl font-semibold text-foreground">DSH Remote</Text>
-          {phase === 'restoring' ? <LoadingView label="正在恢复连接…" fill={false} /> : (
+          {phase === 'restoring' ? (
+            <View className="w-full max-w-[320px] items-center gap-4">
+              <LoadingView label="正在恢复连接…" fill={false} />
+              <AppButton variant="outline" onPress={cancelRestore} accessibilityLabel="取消恢复连接">取消</AppButton>
+            </View>
+          ) : (
             <View className="w-full max-w-[320px] gap-6">
               <View className="gap-2" accessibilityLiveRegion="polite">
                 <Text className="text-center text-lg font-medium text-foreground">连接未恢复</Text>

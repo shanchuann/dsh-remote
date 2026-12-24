@@ -51,6 +51,35 @@ function detectDshVersion() {
   return undefined;
 }
 
+function localizeApprovalReason(value) {
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    for (const key of ['zh-CN', 'zh', 'en']) {
+      const text = value[key];
+      if (typeof text === 'string' && text.trim()) return text.trim();
+    }
+    for (const text of Object.values(value)) {
+      if (typeof text === 'string' && text.trim()) return text.trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Map the DSH 0.3 ApprovalRequestEvent (toolName, localized displayReason
+ * object) and the older tool/string shape to the mobile protocol's flat card.
+ */
+export function describeApprovalRequest(request) {
+  const tool = typeof request?.toolName === 'string' && request.toolName.trim()
+    ? request.toolName.trim()
+    : typeof request?.tool === 'string' && request.tool.trim() ? request.tool.trim() : 'unknown';
+  return {
+    tool,
+    reason: typeof request?.reason === 'string' && request.reason.trim() ? request.reason.trim() : 'approval required',
+    displayReason: localizeApprovalReason(request?.displayReason)
+  };
+}
+
 function mapModelSelection(selection) {
   if (selection === null || selection === undefined) return null;
   if (typeof selection.provider !== 'string' || typeof selection.model !== 'string') return null;
@@ -457,13 +486,14 @@ export class DshBridge {
     if (!this.hasMobileClients()) return next();
     const callId = typeof (request && request.callId) === 'string' && request.callId.length > 0 ? request.callId : null;
     const sessionId = safe(() => (request.agent && request.agent.session && request.agent.session.id) || (request.agent && request.agent.id) || '', '');
+    const described = describeApprovalRequest(request);
     const publicRequest = {
       id: 'apr_' + Date.now().toString(36) + '_' + Math.random().toString(16).slice(2, 8),
       sessionId: String(sessionId),
-      tool: typeof (request && request.tool) === 'string' ? request.tool : 'unknown',
+      tool: described.tool,
       callId,
-      reason: typeof (request && request.reason) === 'string' ? request.reason : 'approval required',
-      displayReason: typeof (request && request.displayReason) === 'string' ? request.displayReason : null,
+      reason: described.reason,
+      displayReason: described.displayReason,
       requestedAt: Date.now(),
       expiresAt: null
     };

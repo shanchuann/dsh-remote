@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
+import { useSelectionColor } from '../../hooks/use-selection-color';
 
 import type { MarkdownBlock, MarkdownInline } from './markdown-parse';
 import { parseInlineMarkdown, parseMarkdownBlocks, sameMarkdownBlock } from './markdown-parse';
@@ -70,11 +71,12 @@ export function MarkdownText({ text, muted = false, streaming = false, fullHeigh
 }
 
 const MarkdownBlockView = memo(function MarkdownBlockView({ block, muted, link, streaming, fullHeightCode }: { block: MarkdownBlock; muted: boolean; link: string; streaming: boolean; fullHeightCode: boolean }) {
+  const selectionColor = useSelectionColor();
 
   if (block.type === 'code') return <CodeBlock code={block.text} language={toCodeLanguage(block.language)} fullHeight={fullHeightCode} />;
   if (block.type === 'heading') {
     return (
-      <Text selectable className={HEADING_CLASSES[Math.min(block.level, 6) - 1]}>
+      <Text selectable selectionColor={selectionColor} className={HEADING_CLASSES[Math.min(block.level, 6) - 1]}>
         <InlineSpans spans={parseInlineMarkdown(block.text)} muted={false} linkColor={link} streaming={streaming} />
       </Text>
     );
@@ -83,7 +85,7 @@ const MarkdownBlockView = memo(function MarkdownBlockView({ block, muted, link, 
   if (block.type === 'quote') {
     return (
       <View className="border-l-2 border-border pl-3">
-        <Text selectable className="text-[14px] leading-6 text-muted">
+        <Text selectable selectionColor={selectionColor} className="text-[14px] leading-6 text-muted">
           <InlineSpans spans={parseInlineMarkdown(block.text)} muted linkColor={link} streaming={streaming} />
         </Text>
       </View>
@@ -128,7 +130,7 @@ const MarkdownBlockView = memo(function MarkdownBlockView({ block, muted, link, 
             <Text className={muted ? 'text-[13px] leading-5 text-muted' : 'text-[15px] leading-[24px] text-muted'}>
               {item.checked === undefined ? (block.ordered ? (block.start ?? 1) + itemIndex + '.' : '•') : item.checked ? '☑' : '☐'}
             </Text>
-            <Text selectable className={muted ? 'flex-1 text-[13px] leading-5 text-muted' : 'flex-1 text-[15px] leading-[24px] text-foreground'}>
+            <Text selectable selectionColor={selectionColor} className={muted ? 'flex-1 text-[13px] leading-5 text-muted' : 'flex-1 text-[15px] leading-[24px] text-foreground'}>
               <InlineSpans spans={parseInlineMarkdown(item.text)} muted={muted} linkColor={link} streaming={streaming && itemIndex === block.items.length - 1} />
             </Text>
           </View>
@@ -141,12 +143,12 @@ const MarkdownBlockView = memo(function MarkdownBlockView({ block, muted, link, 
   if (hasImage) {
     return (
       <View className="gap-2">
-        {spans.map((span, i) => span.image !== undefined ? <RemoteImage key={i} image={{ url: span.image, name: span.text }} /> : <Text key={i} selectable className="text-[15px] leading-6 text-foreground"><InlineSpans spans={[span]} muted={muted} linkColor={link} /></Text>)}
+        {spans.map((span, i) => span.image !== undefined ? <RemoteImage key={i} image={{ url: span.image, name: span.text }} /> : <Text key={i} selectable selectionColor={selectionColor} className="text-[15px] leading-6 text-foreground"><InlineSpans spans={[span]} muted={muted} linkColor={link} /></Text>)}
       </View>
     );
   }
   return (
-    <Text selectable className={muted ? 'text-[13px] leading-5 text-muted' : 'text-[15px] leading-[24px] text-foreground'}>
+    <Text selectable selectionColor={selectionColor} className={muted ? 'text-[13px] leading-5 text-muted' : 'text-[15px] leading-[24px] text-foreground'}>
       <InlineSpans spans={spans} muted={muted} linkColor={link} streaming={streaming} />
     </Text>
   );

@@ -1,8 +1,5 @@
-import { type ComponentProps, type ComponentRef, type ComponentType, type ReactNode, type RefObject, useEffect } from "react";
-import { type LayoutChangeEvent, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import MaskedView from "@react-native-masked-view/masked-view";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
+import { memo, type ComponentRef, type ReactNode, type RefObject, useEffect } from "react";
+import { type LayoutChangeEvent, Pressable, Text, useWindowDimensions, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -10,15 +7,13 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useResolveClassNames, useUniwind } from "uniwind";
+import { useResolveClassNames } from "uniwind";
 
 import { useReducedMotionPreference } from "../../hooks/use-reduced-motion";
 import { ChevronDownGlyph } from "../../primitives/agent-icons";
 import { RunningBar } from "../../primitives/running-bar";
 import { BackIcon, UsersIcon } from "../common/icons";
-
-// MaskedView 0.3 still types its ref using NativeMethods, removed in RN 0.88.
-const HeaderMask = MaskedView as unknown as ComponentType<ComponentProps<typeof View> & { maskElement: ReactNode }>;
+import { BlurFadeEdge } from "../common/blur-fade-edge";
 
 export type ChatHeaderProps = {
   blurTarget: RefObject<ComponentRef<typeof View> | null>;
@@ -64,7 +59,7 @@ function RunningDot({ running }: { running: boolean }) {
  * directory underneath), the subagent entry and a
  * live status dot. The native backdrop fades into the scrolling transcript.
  */
-export function ChatHeader({
+export const ChatHeader = memo(function ChatHeader({
   blurTarget,
   onLayout,
   title,
@@ -78,14 +73,11 @@ export function ChatHeader({
   trailing,
 }: ChatHeaderProps) {
   const insets = useSafeAreaInsets();
-  const { theme } = useUniwind();
-  const dark = theme === "dark";
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 360;
   const reduceMotion = useReducedMotionPreference();
   const { color: foreground } = useResolveClassNames("text-foreground");
   const { color: muted } = useResolveClassNames("text-muted");
-  const { backgroundColor } = useResolveClassNames("bg-background");
 
   return (
     <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
@@ -135,22 +127,7 @@ export function ChatHeader({
       </View>
       {running && connected ? <RunningBar reduce={reduceMotion} /> : null}
       </View>
-      {/* Keep the fade inside the header bounds so Android does not clip it. */}
-      <HeaderMask
-        pointerEvents="none"
-        style={{ height: 40 }}
-        maskElement={<LinearGradient colors={["black", "black", "transparent"]} locations={[0, 0.2, 1]} style={StyleSheet.absoluteFill} />}
-      >
-        <BlurView
-          blurTarget={blurTarget}
-          blurMethod="dimezisBlurViewSdk31Plus"
-          intensity={100}
-          blurReductionFactor={2}
-          tint={dark ? "dark" : "light"}
-          style={StyleSheet.absoluteFill}
-        />
-        <LinearGradient colors={[backgroundColor ?? (dark ? '#0e0f13' : '#fcfcfc'), "transparent"]} style={StyleSheet.absoluteFill} />
-      </HeaderMask>
+      <BlurFadeEdge blurTarget={blurTarget} edge="top" height={48} intensity={100} />
     </View>
   );
-}
+});

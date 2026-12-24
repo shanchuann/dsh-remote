@@ -11,7 +11,7 @@ import { TodoBlock } from "./todo-block";
 import { ToolCallCard } from "./tool-call-card";
 import { TurnDivider } from "./turn-divider";
 import { UserMessageRow } from "./user-message-row";
-import { LoadingState } from "./beautiful/loading-state";
+import { RunningWhaleStatus } from "../loading-states/running-whale-status";
 import { ToolChips } from "./beautiful/tool-chips";
 import { groupToolRuns, type DisplayItem } from "./beautiful/transcript-groups";
 
@@ -34,6 +34,8 @@ export type MessageListProps = {
   ref?: Ref<MessageScrollerHandle>;
 };
 
+const keyExtractor = (item: DisplayItem) => item.id;
+
 function sameItem(a: DisplayItem, b: DisplayItem): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind || a.id !== b.id) return false;
@@ -51,6 +53,7 @@ function sameItem(a: DisplayItem, b: DisplayItem): boolean {
         left.text === right.text &&
         left.pending === right.pending &&
         left.failed === right.failed &&
+        left.pendingStatus === right.pendingStatus &&
         left.time === right.time &&
         left.images === right.images
       );
@@ -167,6 +170,10 @@ export function MessageList({
   useImperativeHandle(ref, () => ({ scrollToEnd: jumpToLatest }), [jumpToLatest]);
   const last = visible[visible.length - 1];
   const typing = running && !streaming && !(last?.kind === "assistant" && last.streaming);
+  const renderItem = useCallback(
+    ({ item }: { item: DisplayItem }) => <TranscriptRow item={item} onRetryPending={onRetryPending} />,
+    [onRetryPending],
+  );
 
   return (
     <View className="flex-1">
@@ -174,7 +181,7 @@ export function MessageList({
       ref={list}
       inverted
       data={grouped}
-      keyExtractor={(item) => item.id}
+      keyExtractor={keyExtractor}
       accessibilityLabel="会话"
       keyboardShouldPersistTaps="handled"
       initialNumToRender={10}
@@ -196,7 +203,7 @@ export function MessageList({
       onContentSizeChange={() => {
         if (following.current) list.current?.scrollToOffset({ offset: 0, animated: false });
       }}
-      renderItem={({ item }) => <TranscriptRow item={item} onRetryPending={onRetryPending} />}
+      renderItem={renderItem}
       ListFooterComponent={hasMore && onLoadOlder ? (
         <View className="items-center pb-2 pt-1">
           <Pressable
@@ -215,7 +222,7 @@ export function MessageList({
       ) : undefined}
       ListHeaderComponent={typing ? (
         <View className="px-4 py-2">
-          <LoadingState />
+          <RunningWhaleStatus />
         </View>
       ) : undefined}
     />

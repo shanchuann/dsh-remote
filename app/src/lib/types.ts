@@ -494,7 +494,8 @@ export interface PendingUser {
   requestId: string;
   text: string;
   time: number;
-  status: 'sending' | 'failed';
+  /** sending until accepted; queued/steered until the Host echoes the prompt. */
+  status: 'sending' | 'queued' | 'steered' | 'failed';
   images?: PromptImage[];
 }
 
@@ -545,6 +546,8 @@ export interface WorkspaceDiff {
 /** Persisted connection metadata stored in AsyncStorage (token lives elsewhere). */
 export interface StoredConnectionMeta {
   baseUrl: string;
+  /** Alternate address from the same pairing QR (Tailscale fallback when LAN fails). */
+  altBaseUrl?: string;
   deviceId: string;
   deviceName: string;
   hostId?: string;

@@ -148,7 +148,7 @@ export class RemoteClient {
 
   // -------------------------------------------------------------- HTTP JSON
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<T> {
     const url = joinUrl(this.baseUrl, path);
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (this.token) headers.Authorization = 'Bearer ' + this.token;
@@ -157,7 +157,9 @@ export class RemoteClient {
       headers['Content-Type'] = 'application/json; charset=utf-8';
       payload = JSON.stringify(body);
     }
-    const { response, text } = await fetchText(this.fetchImpl, url, { method, headers, body: payload }, this.timeoutMs,
+    const init: RequestInit = { method, headers, body: payload };
+    if (options?.signal) init.signal = options.signal;
+    const { response, text } = await fetchText(this.fetchImpl, url, init, this.timeoutMs,
       (response) => {
         if (response.status === 401 || response.status === 403) {
           this.emit('unauthorized', undefined);
@@ -238,14 +240,14 @@ export class RemoteClient {
 
   // -------------------------------------------------------------- endpoints
 
-  /** GET /v1/health (no token needed). */
-  health(): Promise<Health> {
-    return this.request<Health>('GET', '/v1/health');
+  /** GET /v1/health (no token needed). The optional signal cancels a restore probe. */
+  health(signal?: AbortSignal): Promise<Health> {
+    return this.request<Health>('GET', '/v1/health', undefined, { signal });
   }
 
   /** GET /v1/host. */
-  host(): Promise<HostInfo> {
-    return this.request<HostInfo>('GET', '/v1/host');
+  host(signal?: AbortSignal): Promise<HostInfo> {
+    return this.request<HostInfo>('GET', '/v1/host', undefined, { signal });
   }
 
   /** GET /v1/sessions. */

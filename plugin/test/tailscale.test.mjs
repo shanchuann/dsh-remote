@@ -13,14 +13,22 @@ const interfaces = {
   Tailscale: ipv4("100.80.1.2")
 };
 
-test("Tailscale is the QR target with a physical LAN fallback", () => {
+const LAN_URL = "http://192.168.1.23:8790";
+const TAILSCALE_URL = "http://100.80.1.2:8790";
+
+test("LAN is the QR target with Tailscale carried as the remote fallback", () => {
   const endpoints = pairingEndpoints(8790, interfaces);
-  assert.equal(endpoints.baseUrl, "http://100.80.1.2:8790");
-  assert.equal(endpoints.altUrl, "http://192.168.1.23:8790");
-  assert.equal(endpoints.tailscaleUrl, endpoints.baseUrl);
-  assert.equal(pairingEndpoints(8790, { Tailscale: interfaces.Tailscale }).altUrl, undefined);
+  assert.equal(endpoints.baseUrl, LAN_URL);
+  assert.equal(endpoints.altUrl, TAILSCALE_URL);
+  assert.equal(endpoints.tailscaleUrl, TAILSCALE_URL);
+  assert.equal(endpoints.addresses[0].url, LAN_URL);
+  // With no physical LAN adapter Tailscale remains the primary address.
+  const remoteOnly = pairingEndpoints(8790, { Tailscale: interfaces.Tailscale });
+  assert.equal(remoteOnly.baseUrl, TAILSCALE_URL);
+  assert.equal(remoteOnly.altUrl, undefined);
   assert.equal(pairingEndpoints(8790, { Tailscale: interfaces.Tailscale, "vEthernet (WSL)": interfaces["vEthernet (WSL)"] }).altUrl, undefined);
-  assert.equal(pairingEndpoints(8790, { utun4: interfaces.Tailscale }).tailscaleUrl, endpoints.baseUrl);
+  assert.equal(pairingEndpoints(8790, { utun4: interfaces.Tailscale }).tailscaleUrl, TAILSCALE_URL);
+  assert.equal(pairingEndpoints(8790, { utun4: interfaces.Tailscale }).baseUrl, TAILSCALE_URL);
 });
 
 test("ordinary CGNAT, internal, IPv6, and invalid Tailscale ranges are not advertised as Tailscale", () => {
@@ -43,33 +51,35 @@ test("runtime, settings, page and disk artifacts agree; legacy tunnel config can
     config: { cloudflare: { enabled: true, mode: "named" }, publicUrl: "https://old.example.com" }
   });
   t.after(() => harness.close());
-  const expected = "http://100.80.1.2:" + harness.port;
+  const expectedLan = "http://192.168.1.23:" + harness.port;
+  const expectedTailscale = "http://100.80.1.2:" + harness.port;
   const checkUri = (uri) => {
     const params = new URL(uri).searchParams;
-    assert.equal(params.get("u"), expected);
-    assert.equal(params.get("alt"), "http://192.168.1.23:" + harness.port);
+    assert.equal(params.get("u"), expectedLan);
+    assert.equal(params.get("alt"), expectedTailscale);
     assert.equal(uri.includes("old.example.com"), false);
   };
   checkUri(harness.runtime.pairingUri());
   checkUri(harness.runtime.pairingArtifacts.uri);
   const state = harness.runtime.pairingState();
-  assert.equal(state.tailscaleUrl, expected);
-  assert.equal(state.addresses[0].url, expected);
+  assert.equal(state.tailscaleUrl, expectedTailscale);
+  assert.equal(state.addresses[0].url, expectedLan);
   assert.equal(state.qrSvg.includes("<svg"), true);
   const descriptor = JSON.parse(await readFile(harness.runtime.paths.pairingJson, "utf8"));
-  assert.equal(descriptor.tailscaleUrl, expected);
-  assert.equal(descriptor.addresses[0], expected);
-  assert.ok((await readFile(harness.runtime.paths.pairingTxt, "utf8")).includes("Tailscale: " + expected));
+  assert.equal(descriptor.tailscaleUrl, expectedTailscale);
+  assert.equal(descriptor.addresses[0], expectedLan);
+  assert.ok((await readFile(harness.runtime.paths.pairingTxt, "utf8")).includes("Tailscale: " + expectedTailscale));
   const health = (await request(harness.baseUrl, "/v1/health")).body;
-  assert.equal(health.tailscaleUrl, expected);
+  assert.equal(health.tailscaleUrl, expectedTailscale);
   assert.equal("publicUrl" in health, false);
   assert.equal("tunnel" in health, false);
   const device = await pairDevice(harness);
   const host = await request(harness.baseUrl, "/v1/host", { token: device.token });
   assert.equal(host.status, 200);
-  assert.equal(host.body.tailscaleUrl, expected);
+  assert.equal(host.body.tailscaleUrl, expectedTailscale);
   const page = await request(harness.baseUrl, "/pair");
-  assert.ok(page.text.includes(expected));
+  assert.ok(page.text.includes(expectedLan));
+  assert.ok(page.text.includes(expectedTailscale));
   assert.ok(page.text.includes("Tailscale 远程连接"));
   assert.equal(/Cloudflare|old\.example\.com/.test(page.text), false);
 });

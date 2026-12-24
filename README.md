@@ -41,10 +41,10 @@
 
 DSH Remote 由 [Host 插件](plugin/)和 [Android App](app/)组成。插件运行在 DSH 进程内，调用 `sessionController` 等宿主服务，通过 HTTP/JSON 和 SSE 向手机提供接口。App 使用 React Native、Expo SDK 58 和 beUI Native 构建。
 
-- 按项目浏览主会话，在对话页查看子智能体；支持新建会话、重命名及模型切换。
-- 查看历史消息、流式回复、思考过程和工具结果；支持任务面板、文件改动与交付图片预览。
-- 发送文字和图片，或使用 Android 本地语音识别生成可编辑的文字草稿。
-- 在手机上批准或拒绝工具请求，停止正在生成的回复；断线后自动重连并重新订阅当前会话。
+- 按项目浏览主会话，在对话页查看子智能体；支持新建会话及模型切换。
+- 查看历史消息、流式回复、鲸鱼尾巴思考状态与用时、思考过程和工具结果；支持任务面板、文件改动与交付图片预览。
+- 发送文字和图片，或使用 Android 本地语音识别生成可编辑的文字草稿。运行中可选择排队发送或同步插入当前回复。
+- 在手机顶部弹窗中批准或拒绝工具请求，停止正在生成的回复；断线后自动重连并重新订阅当前会话。
 - 使用六位配对码添加设备，每台设备独立认证，可在设置中撤销访问。
 
 会话和工作目录由电脑上的 DSH 管理，手机保存连接信息与设备凭据。电脑需要保持运行。
@@ -73,9 +73,9 @@ npm pack ./plugin --pack-destination ./dist
 
 ### 安装 Android App
 
-当前 Android 版本为 [0.1.24](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.24)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
+当前 Android 版本为 [0.1.25](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.25)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
 
-已配对设备启动时会恢复连接。恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
+已配对设备启动时会自动恢复连接，并依次尝试保存的主地址和备用地址：扫码配对时优先局域网，局域网不可达再改用 Tailscale。恢复期间可点“取消”返回连接页；恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
 
 ### 局域网连接
 
@@ -86,8 +86,8 @@ npm pack ./plugin --pack-destination ./dist
 ### Tailscale 远程连接
 
 1. 电脑和手机安装 [Tailscale](https://tailscale.com/download)，加入同一 tailnet，并保持已连接。
-2. 打开电脑上的“设置 → 远程控制”。插件会识别 Tailscale IPv4 网卡，并优先将该地址写入二维码，同时提供局域网备用地址。
-3. 手机扫描二维码，或输入 `http://<电脑的 Tailscale IPv4>:8790` 和配对码。
+2. 打开电脑上的“设置 → 远程控制”。插件会识别局域网与 Tailscale IPv4 网卡：二维码优先写入局域网地址，并把 Tailscale 地址作为备用一并写入；没有可用的物理局域网地址时直接以 Tailscale 地址为主。
+3. 手机扫描二维码，先尝试局域网直连，连不上会自动改用 Tailscale；也可输入 `http://<电脑的 Tailscale IPv4>:8790` 和配对码。
 
 直接使用 IP 地址不依赖 Tailscale DNS。浏览器能访问 Host、App 却超时时，应检查 App 中保存的地址和 Tailscale 应用分流设置。完整排查步骤及旧 Cloudflare 配置迁移见[远程访问说明](docs/remote-access.md)。
 
@@ -141,7 +141,7 @@ dsh-remote/
 
 局域网 HTTP 适用于可信网络，远程流量通过 Tailscale 加密传输。不要将 8790 端口直接映射到公网。插件在 DSH 进程内运行，安装来源应可信。
 
-手机端尚未提供 `ask_user_question` 回答面板、会话搜索、推送通知、完整文件编辑与 Git 操作。自动化配置和插件管理仍在桌面端完成。
+手机端尚未提供 `ask_user_question` 回答面板、会话搜索与重命名/归档、推送通知、完整文件编辑与 Git 操作；队列的逐条编辑/删除/提前插话也尚未接入。自动化配置和插件管理仍在桌面端完成。完整对照见[移动端与 PC DSH 功能对照](docs/mobile-parity.md)，电脑实时窗口见[方案规划](docs/realtime-window-plan.md)。
 
 ## 文档
 
@@ -154,6 +154,8 @@ dsh-remote/
 | [App 架构](docs/app-architecture.md) | 客户端模块与状态管理 |
 | [协议 v1](docs/protocol.md) | HTTP 接口、SSE 事件与抓包记录 |
 | [Android 构建](docs/build-android.md) | 环境、构建命令与本机问题记录 |
+| [移动端与 PC DSH 对照](docs/mobile-parity.md) | 已实现、缺口与优先级建议 |
+| [电脑实时窗口方案](docs/realtime-window-plan.md) | 手机查看电脑屏幕的目标、协议与阶段规划 |
 | [验证记录](docs/verification/README.md) | 各版本的检查范围与证据 |
 
 ## 许可证

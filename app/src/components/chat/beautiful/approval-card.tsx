@@ -2,19 +2,21 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AppButton } from '../../common/app-button';
+import { useSelectionColor } from '../../../hooks/use-selection-color';
 import { LoadingState } from './loading-state';
 
 export function ApprovalCard({ title, description, pendingCount, submitting, onAllow, onReject }: {
   title: string; description: string; pendingCount: number; submitting: boolean; onAllow: () => void; onReject: () => void;
 }) {
   const [decision, setDecision] = useState<'allow' | 'reject' | null>(null);
+  const selectionColor = useSelectionColor();
   const choices = [{ value: 'allow' as const, label: '允许本次执行' }, { value: 'reject' as const, label: '拒绝执行' }];
   return (
     <View className="gap-4 rounded-2xl border border-border bg-surface p-4" accessibilityLabel="工具执行确认">
       <View className="gap-1.5">
         <Text className="text-base font-semibold leading-6 text-foreground">{title}</Text>
         <ScrollView style={{ maxHeight: 120 }} nestedScrollEnabled>
-          <Text selectable className="text-sm leading-[22px] text-muted">{description}</Text>
+          <Text selectable selectionColor={selectionColor} className="text-sm leading-[22px] text-muted">{description}</Text>
         </ScrollView>
       </View>
       <View className="gap-1" accessibilityRole="radiogroup">

@@ -19,7 +19,7 @@
 
 1. 写 `<DSH_HOME>/plugins/dsh-remote/pairing.json`：`{ hostId, hostName, protocol: 1, port, addresses: [...], tailscaleUrl, pairingCode, pairingExpiresAt, updatedAt }`（不含 device token）。
 2. 生成 `<DSH_HOME>/plugins/dsh-remote/pairing.png`（二维码）与 `pairing.txt`（便于 CLI 查看/复制）。
-3. 通过 `ctx.logger.info` 打印：`dsh remote: http://<tailscale-or-lan-ip>:8790 (pair code 123456)`。
+3. 通过 `ctx.logger.info` 打印：`dsh remote: http://<lan-or-tailscale-ip>:8790 (pair code 123456)`。
 4. 在 loopback 提供配对页：`http://127.0.0.1:8790/pair`（只允许 loopback 访问；显示二维码/验证码/设备列表）。
 
 ### 1.2 二维码负载
@@ -30,8 +30,8 @@ URI scheme，便于 App 扫码直接解析：
 dshremote://pair?u=http%3A%2F%2F192.168.1.23%3A8790&c=123456&h=<hostId>&n=<hostName>
 ```
 
-- `u`：Host 基地址（URL 编码），App 之后再拼 `/v1/...`。检测到 Tailscale IPv4 时优先使用，否则使用局域网地址。
-- `alt`：可选备用基地址；Tailscale 为主地址时携带可识别的物理局域网地址，主地址连接失败后尝试。不再写入旧公网隧道地址。
+- `u`：Host 首选基地址（URL 编码），App 之后再拼 `/v1/...`。优先使用可识别的物理局域网地址；未检测到可用局域网地址时使用 Tailscale，再否则使用回环地址。
+- `alt`：可选备用基地址；局域网为主地址时携带 Tailscale IPv4 地址，主地址因网络错误或超时失败后尝试。不再写入旧公网隧道地址。
 - `c`：一次性配对码（6 位数字，TTL 10 分钟，配对成功即轮换）。
 - `h`：hostId（稳定 UUID，用于识别同一台电脑）。
 - `n`：可选，Host 显示名。
@@ -239,6 +239,8 @@ SSE 与图片/附件下载额外允许 `?token=<token>`（EventSource 无法自�
 { "id": "apr_...", "sessionId": "...", "tool": "pwsh", "callId": "call_...", "reason": "run command", "displayReason": "执行命令：npm install", "requestedAt": 1763000000000, "expiresAt": null }
 ```
 
+DSH 0.3 的 `ApprovalRequestEvent` 字段是 `toolName` 与本地化对象 `displayReason`；Host 插件会将前者映射为 `tool`，并把 `displayReason` 按 `zh-CN` / `zh` / `en` 顺序转成字符串。SDK 只支持一次性 `allow` / `reject`（对应 DSH `allowed-once` / `rejected`），不宣称支持持久化「记住选择」。
+
 ### 3.11 设备管理
 
 - `GET /v1/devices` → `{ items: [{ deviceId, name, platform, createdAt, lastSeenAt, current }] }`
@@ -307,11 +309,11 @@ App 渲染以下子集，其他类型忽略（可折叠显示）：
 
 ## 6. App 行为要求
 
-1. **连接**：启动时若保存了 token，先 `GET /v1/health` + `GET /v1/host` 校验；失败进入配对页。
+1. **连接**：启动时若保存了 token，依次对保存的主地址与备用地址执行 `GET /v1/health` + `GET /v1/host` 校验，仅在网络错误或超时时尝试下一个地址；任一路由成功即恢复并记住可用地址，全部失败进入配对失败页。恢复中可取消并返回连接页，迟到的响应不得覆盖取消后的状态。
 2. **重连**：SSE 断开按指数退避（1s/2s/4s… 最大 30s）重连，成功后对当前打开的会话重新 `open`，UI 显示“重连中”状态。
 3. **前台/后台**：App 进入后台时保留 SSE 连接；若系统挂起，回到前台必须重新校验并恢复订阅。
 4. **乐观消息**：发送后立即显示用户气泡（`pending` 状态），收到 `user/message`（同 `requestId` 或文本匹配）后转正；失败显示重试。
-5. **审批**：收到 `approval.request` 时弹出底部审批卡（beUI `approval-card`/`tool-approval`），回答后立即关闭并显示结果。
+5. **审批**：收到 `approval.request` 时用 beUI `MorphingModal` 在屏幕顶部弹出（「等待审批」、工具与理由、拒绝 / 允许一次），回答后立即关闭并显示结果；底部输入区不被审批卡替换。
 6. **停止**：`running` 时输入框发送按钮变停止按钮，点击调用 cancel。
 7. **安全**：token 存 `expo-secure-store`；明文 HTTP 仅限局域网；设置页显示当前 Host 并支持“断开/重新配对”。
 

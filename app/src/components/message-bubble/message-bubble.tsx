@@ -31,6 +31,7 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 import { useResolveClassNames } from "uniwind";
 import { useReducedMotionPreference } from "../../hooks/use-reduced-motion";
+import { useSelectionColor } from "../../hooks/use-selection-color";
 import { ChevronDownGlyph, ReplyGlyph } from "../../primitives/agent-icons";
 import { FadeEdge } from "../../primitives/fade-edge";
 import {
@@ -124,12 +125,15 @@ export type MessageBubbleTextProps = TextProps & { className?: string };
 /** Body text in the bubble's color. Plain strings are wrapped in it for you. */
 export function MessageBubbleText({
   className = "",
+  selectionColor,
   ...props
 }: MessageBubbleTextProps) {
   const { variant } = useContext(BubbleContext);
+  const defaultSelectionColor = useSelectionColor();
   return (
     <Text
       className={`text-sm leading-6 ${TEXT_CLASS[variant]} ${className}`}
+      selectionColor={selectionColor ?? defaultSelectionColor}
       {...props}
     />
   );

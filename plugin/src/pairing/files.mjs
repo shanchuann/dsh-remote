@@ -48,7 +48,9 @@ export function lanAddresses(port, interfaces) {
 }
 
 /**
- * Prefer Tailscale for remote use, with a physical LAN adapter as fallback.
+ * Prefer a physical LAN adapter, with Tailscale as the fallback for remote use.
+ * Phones on the same network get the fast direct route first; when LAN is
+ * unreachable the app moves on to the Tailscale address carried in the QR.
  * @param {number} port
  * @param {ReturnType<typeof networkInterfaces>} [interfaces]
  * @returns {{baseUrl: string, altUrl: string|undefined, tailscaleUrl: string|null, addresses: {name: string, address: string, url: string}[]}}
@@ -67,10 +69,14 @@ export function pairingEndpoints(port, interfaces) {
     !/vmware|virtualbox|vethernet|hyper-?v|docker|wsl|loopback|bluetooth|zerotier|direct|本地连接\s*\*/i.test(entry.name) &&
     /wi-?fi|wlan|wireless|ethernet|以太网|无线/i.test(entry.name) &&
     /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(entry.address));
-  const ordered = tailscale ? [tailscale, ...addresses.filter((entry) => entry !== tailscale)] : addresses;
+  const primary = lan ?? tailscale;
+  const fallback = lan && tailscale ? tailscale : undefined;
+  const ordered = primary
+    ? [primary, ...(fallback ? [fallback] : []), ...addresses.filter((entry) => entry !== primary && entry !== fallback)]
+    : addresses;
   return {
     baseUrl: ordered[0].url,
-    altUrl: tailscale ? lan?.url : undefined,
+    altUrl: fallback?.url,
     tailscaleUrl: tailscale?.url ?? null,
     addresses: ordered
   };
@@ -87,7 +93,7 @@ export function pairingUri(input) {
   params.set("c", input.code);
   params.set("h", input.hostId);
   if (typeof input.hostName === "string" && input.hostName.length > 0) params.set("n", input.hostName);
-  // One QR for both networks: the app tries `u` (Tailscale when available) then `alt` (LAN).
+  // One QR for both networks: the app tries `u` (LAN when available) then `alt` (Tailscale fallback).
   if (typeof input.altUrl === "string" && input.altUrl.length > 0) params.set("alt", input.altUrl);
   return "dshremote://pair?" + params.toString();
 }

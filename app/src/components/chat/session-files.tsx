@@ -3,6 +3,7 @@ import { Alert, Image, Linking, Modal, Pressable, ScrollView, Text, View } from 
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSelectionColor } from '../../hooks/use-selection-color';
 import { getActiveToken, useRemoteStore } from '../../lib/store';
 import type { TranscriptImage } from '../../lib/transcript';
 import { desktopPath, isImagePath, workspaceFileUrl } from '../../lib/session-files';
@@ -19,6 +20,7 @@ export function SessionFilesProvider({ sessionId, children }: { sessionId?: stri
   const [sharing, setSharing] = useState(false);
   const request = useRef(0);
   const insets = useSafeAreaInsets();
+  const selectionColor = useSelectionColor();
   const close = () => { request.current++; setPreview(undefined); };
   const open = useCallback(async (value: string) => {
     if (/^(https?:|mailto:|tel:)/i.test(value)) {
@@ -58,7 +60,7 @@ export function SessionFilesProvider({ sessionId, children }: { sessionId?: stri
           <Pressable disabled={sharing} onPress={() => void share()} accessibilityRole="button" className="min-h-12 justify-center px-2"><Text className="text-primary">{sharing ? '下载中…' : '下载 / 分享'}</Text></Pressable>
         </View>
         <ScrollView contentContainerClassName="p-4 gap-3">
-          {preview?.loading ? <Text className="text-muted">正在读取文件…</Text> : preview?.error ? <Text selectable className="text-destructive">{preview.error}</Text> : preview && isImagePath(preview.path) ? <RemoteImage image={{ url: preview.path }} /> : preview?.text !== undefined ? <CodeBlock code={preview.text} language={toCodeLanguage(preview.path.split('.').pop())} filename={preview.path.split(/[\\/]/).pop()} maxHeight={650} /> : null}
+          {preview?.loading ? <Text className="text-muted">正在读取文件…</Text> : preview?.error ? <Text selectable selectionColor={selectionColor} className="text-destructive">{preview.error}</Text> : preview && isImagePath(preview.path) ? <RemoteImage image={{ url: preview.path }} /> : preview?.text !== undefined ? <CodeBlock code={preview.text} language={toCodeLanguage(preview.path.split('.').pop())} filename={preview.path.split(/[\\/]/).pop()} maxHeight={650} /> : null}
         </ScrollView>
       </View>
     </Modal>

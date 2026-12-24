@@ -29,7 +29,7 @@ import {
 } from './config';
 import { ApiError, describeError, isApiError, isClientTimeZoneError } from './errors';
 import { randomUuid } from './ids';
-import { isValidPairingCode, normalizeBaseUrl } from './pairing';
+import { isValidPairingCode, normalizeBaseUrl, tryNormalizeBaseUrl } from './pairing';
 import { mergeTeamTask, teamTasksFromProjection } from './task-state';
 import { readSessionCatalog } from './projects';
 import {
@@ -96,6 +96,8 @@ export interface RemoteActions {
   connect(input: ConnectInput): Promise<void>;
   /** Restore a persisted pairing; returns false when the user must pair again. */
   restore(): Promise<boolean>;
+  /** Abort an in-flight restore and return control to the pairing screen. */
+  cancelRestore(): void;
   /** Re-validate the host and re-open the current session (app foregrounded). */
   resume(): Promise<void>;
   /** Forget the pairing and close the SSE stream. */
@@ -158,6 +160,11 @@ function createEmptyCurrent(): CurrentSessionState {
   };
 }
 
+/** True when the host was never reached (safe to try the alternate address). */
+function isTransportFailure(error: unknown): boolean {
+  return isApiError(error) && (error.code === 'network' || error.code === 'timeout');
+}
+
 // The device token lives in memory so attachment images can authenticate
 // their own GET requests without persisting it a second place.
 let activeToken: string | null = null;
@@ -170,6 +177,11 @@ export function getActiveToken(): string | null {
 export const useRemoteStore = create<RemoteState>()((set, get) => {
   let client: RemoteClient | null = null;
   let restoreInFlight: Promise<boolean> | null = null;
+  let restoreAbort: AbortController | null = null;
+  let restoreGeneration = 0;
+  // Set after the user cancels a launch restore so a later foreground event
+  // does not silently start the same restore behind the connect form again.
+  let restoreSuppressed = false;
   let sessionGeneration = 0;
   let unsubscribers: (() => void)[] = [];
   // True once the SSE stream has opened at least once on this client, so the
@@ -501,16 +513,32 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     }));
   }
 
+  function markPendingAccepted(
+    setState: (updater: (state: RemoteState) => Partial<RemoteState>) => void,
+    requestId: string,
+    status: 'queued' | 'steered',
+  ): void {
+    setState((state) => !state.current.pendingUser.some((item) => item.requestId === requestId) ? {} : ({
+      current: {
+        ...state.current,
+        pendingUser: state.current.pendingUser.map((item) =>
+          item.requestId === requestId && item.status === 'sending' ? { ...item, status } : item,
+        ),
+      },
+    }));
+  }
+
   const actions: RemoteActions = {
     async connect(input) {
       const baseUrl = normalizeBaseUrl(input.baseUrl);
       const altBaseUrl = input.altBaseUrl ? normalizeBaseUrl(input.altBaseUrl) : undefined;
       const code = input.code?.trim() ?? '';
       if (!isValidPairingCode(code)) throw new Error('请输入 6 位数字配对码');
-      // One QR carries both networks: Tailscale first when available, then the LAN
-      // fallback. Only a failed attempt moves on, so a wrong code never turns
-      // into two lockout attempts on two endpoints.
+      // One QR carries both networks: the LAN address first, then Tailscale as
+      // the fallback. Only a transport failure moves on, so a wrong code never
+      // turns into two lockout attempts on two endpoints.
       const candidates = altBaseUrl && altBaseUrl !== baseUrl ? [baseUrl, altBaseUrl] : [baseUrl];
+      restoreSuppressed = false;
       let lastError: unknown = null;
       for (let index = 0; index < candidates.length; index += 1) {
         const target = candidates[index] ?? baseUrl;
@@ -539,8 +567,11 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
           const host = await next.host();
           attachClient(next);
           next.connectEvents();
+          const reportedTailscale = typeof host.tailscaleUrl === 'string' ? tryNormalizeBaseUrl(host.tailscaleUrl) : null;
+          const fallbackUrl = candidates.find((candidate) => candidate !== target) ?? reportedTailscale;
           await saveConnectionMeta({
             baseUrl: target,
+            ...(fallbackUrl && fallbackUrl !== target ? { altBaseUrl: fallbackUrl } : {}),
             deviceId: typeof result.deviceId === 'string' && result.deviceId ? result.deviceId : deviceId,
             deviceName,
             hostId: host.hostId ?? result.host?.id,
@@ -567,8 +598,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
           activeToken = null;
           await clearToken();
           await clearConnectionMeta();
-          if (index === candidates.length - 1 || !isApiError(error) ||
-              (error.code !== 'network' && error.code !== 'timeout')) break;
+          if (index === candidates.length - 1 || !isTransportFailure(error)) break;
         }
       }
       setConnectionError(describeError(lastError));
@@ -578,66 +608,117 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     restore() {
       // Android foreground events can overlap the launch/retry request.
       if (restoreInFlight) return restoreInFlight;
-      restoreInFlight = (async () => {
+      restoreSuppressed = false;
+      const generation = ++restoreGeneration;
+      const controller = new AbortController();
+      restoreAbort = controller;
+      const run = (async () => {
         const [meta, token] = await Promise.all([loadConnectionMeta(), loadToken()]);
+        if (generation !== restoreGeneration || controller.signal.aborted) return false;
         if (!meta || !token) return false;
-        set((state) => ({
-          connection: {
-            ...state.connection,
-            status: 'connecting',
-            baseUrl: meta.baseUrl,
-            deviceName: meta.deviceName,
-            error: undefined,
-          },
-        }));
+        // LAN is tried first; when it is unreachable the Tailscale address saved
+        // from the same pairing QR keeps the connection working off-site.
+        const primary = tryNormalizeBaseUrl(meta.baseUrl) ?? meta.baseUrl;
+        const candidates = [primary];
+        const alternate = meta.altBaseUrl ? tryNormalizeBaseUrl(meta.altBaseUrl) : null;
+        if (alternate && alternate !== primary) candidates.push(alternate);
         activeToken = token;
-        let next: RemoteClient | null = null;
-        try {
-          next = new RemoteClient({ baseUrl: meta.baseUrl, token });
-          const health = await next.health();
-          if (typeof health.protocol === 'number' && health.protocol !== PROTOCOL_VERSION) {
-            throw new ApiError(0, 'protocol-unsupported', 'Host 协议版本不兼容（' + health.protocol + '）');
-          }
-          const host = await next.host();
-          attachClient(next);
-          next.connectEvents();
+        let lastError: unknown = null;
+        for (let index = 0; index < candidates.length; index += 1) {
+          const target = candidates[index] ?? primary;
+          if (generation !== restoreGeneration || controller.signal.aborted) return false;
           set((state) => ({
             connection: {
               ...state.connection,
-              status: 'connected',
-              baseUrl: meta.baseUrl,
+              status: 'connecting',
+              baseUrl: target,
               deviceName: meta.deviceName,
-              host,
               error: undefined,
-              needsPairing: false,
             },
-            host,
-            devices: host.devices ?? [],
           }));
-          void saveConnectionMeta({
-            ...meta,
-            hostId: host.hostId ?? meta.hostId,
-            hostName: host.name ?? meta.hostName,
-          });
-          void get().actions.refreshSessions();
-          return true;
-        } catch (error) {
-          next?.disconnect();
-          if (isApiError(error) && (error.status === 401 || error.status === 403)) {
-            activeToken = null;
-            await clearToken();
-            set((state) => ({ connection: { ...state.connection, status: 'error', needsPairing: true, error: '认证已失效，请重新配对' } }));
-            return false;
+          let next: RemoteClient | null = null;
+          try {
+            next = new RemoteClient({ baseUrl: target, token });
+            const health = await next.health(controller.signal);
+            if (generation !== restoreGeneration || controller.signal.aborted) { next.disconnect(); return false; }
+            if (typeof health.protocol === 'number' && health.protocol !== PROTOCOL_VERSION) {
+              throw new ApiError(0, 'protocol-unsupported', 'Host 协议版本不兼容（' + health.protocol + '）');
+            }
+            const host = await next.host(controller.signal);
+            if (generation !== restoreGeneration || controller.signal.aborted) { next.disconnect(); return false; }
+            attachClient(next);
+            next.connectEvents();
+            const reportedTailscale = typeof host.tailscaleUrl === 'string' ? tryNormalizeBaseUrl(host.tailscaleUrl) : null;
+            const fallbackUrl = candidates.find((candidate) => candidate !== target) ?? reportedTailscale;
+            const altBaseUrl = fallbackUrl && fallbackUrl !== target ? fallbackUrl : undefined;
+            set((state) => ({
+              connection: {
+                ...state.connection,
+                status: 'connected',
+                baseUrl: target,
+                deviceName: meta.deviceName,
+                host,
+                error: undefined,
+                needsPairing: false,
+              },
+              host,
+              devices: host.devices ?? [],
+            }));
+            void saveConnectionMeta({
+              ...meta,
+              baseUrl: target,
+              altBaseUrl,
+              hostId: host.hostId ?? meta.hostId,
+              hostName: host.name ?? meta.hostName,
+            });
+            void get().actions.refreshSessions();
+            return true;
+          } catch (error) {
+            next?.disconnect();
+            if (generation !== restoreGeneration || controller.signal.aborted) return false;
+            lastError = error;
+            if (isApiError(error) && (error.status === 401 || error.status === 403)) {
+              activeToken = null;
+              await clearToken();
+              if (generation !== restoreGeneration || controller.signal.aborted) return false;
+              set((state) => ({ connection: { ...state.connection, status: 'error', needsPairing: true, error: '认证已失效，请重新配对' } }));
+              return false;
+            }
+            if (!isTransportFailure(error) || index === candidates.length - 1) break;
           }
-          setConnectionError(describeError(error));
-          return false;
         }
-      })().finally(() => { restoreInFlight = null; });
-      return restoreInFlight;
+        if (generation !== restoreGeneration || controller.signal.aborted) return false;
+        activeToken = null;
+        setConnectionError(describeError(lastError));
+        return false;
+      })().finally(() => {
+        if (generation === restoreGeneration) {
+          restoreInFlight = null;
+          restoreAbort = null;
+        }
+      });
+      restoreInFlight = run;
+      return run;
+    },
+
+    cancelRestore() {
+      if (!restoreInFlight) return;
+      // Invalidate the pending run before aborting so late responses can neither
+      // attach a client nor overwrite the form's connection state.
+      restoreGeneration += 1;
+      restoreAbort?.abort();
+      restoreAbort = null;
+      restoreInFlight = null;
+      restoreSuppressed = true;
+      activeToken = null;
+      set((state) => ({
+        connection: { ...state.connection, status: 'idle', error: undefined },
+      }));
     },
 
     async resume() {
       if (!client) {
+        if (restoreSuppressed) return;
         await get().actions.restore();
         return;
       }
@@ -862,14 +943,17 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
           })),
         ],
       };
+      const acceptedStatus = mode === 'steer' ? 'steered' as const : 'queued' as const;
       try {
         await active.prompt(sessionId, { ...basePayload, ...(clientTimeZone ? { clientTimeZone } : {}) });
+        markPendingAccepted(set, requestId, acceptedStatus);
       } catch (error) {
         if (clientTimeZone && isClientTimeZoneError(error)) {
           // Defensive fallback: a device timezone the host rejects must not make
           // sending impossible. DSH accepts a missing clientTimeZone.
           try {
             await active.prompt(sessionId, basePayload);
+            markPendingAccepted(set, requestId, acceptedStatus);
             return;
           } catch (retryError) {
             markPendingFailed(set, requestId, retryError);

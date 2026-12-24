@@ -111,7 +111,7 @@ export function renderPairingPage(input) {
 <body>
 <main>
   <h1>DSH Remote</h1>
-  <p class="sub">用手机 App 扫码配对；远程访问请先连接 Tailscale。检测到 Tailscale 时优先使用，局域网作为备用。</p>
+  <p class="sub">用手机 App 扫码配对；局域网可用时优先直连，局域网不可达时自动尝试 Tailscale 备用地址。</p>
   <section class="card">
     <div class="qr">${input.qrSvg}</div>
     <div class="code">
@@ -128,7 +128,7 @@ export function renderPairingPage(input) {
   <h2>Tailscale 远程连接</h2>
   <section class="card tailscale">
     ${input.tailscaleUrl
-      ? '<p class="sub" style="margin:0 0 12px">Host 地址：<code>' + escapeHtml(input.tailscaleUrl) + '</code></p><p class="tip">已写入上方二维码。手机与电脑需加入同一 Tailscale 网络，且允许访问此端口。</p>'
+      ? '<p class="sub" style="margin:0 0 12px">Tailscale 地址：<code>' + escapeHtml(input.tailscaleUrl) + '</code></p><p class="tip">已写入上方二维码：局域网可用时优先直连，局域网不可达时 App 会自动尝试此 Tailscale 地址。手机与电脑需加入同一 Tailscale 网络，且允许访问此端口。</p>'
       : '<p class="sub" style="margin:0">未检测到 Tailscale IPv4 地址。请在电脑和手机安装并连接 Tailscale，然后刷新本页；也可手动输入电脑的 Tailscale 地址。</p>'}
     <p class="tip">直接填写 IP 地址不需要开启 Tailscale DNS。若浏览器能访问而 App 超时，请检查 App 分流是否允许 DSH Remote 使用 Tailscale。</p>
   </section>
@@ -136,7 +136,7 @@ export function renderPairingPage(input) {
   <h2>配对步骤 / How to pair</h2>
   <section class="card">
     <ol class="steps">
-      <li>手机与电脑都连接 Tailscale；或连接同一个 Wi-Fi 使用局域网。</li>
+      <li>手机与电脑连接同一个 Wi-Fi 时优先局域网直连；不在同一网络时都连接 Tailscale，App 会在局域网不可达时自动改用 Tailscale。</li>
       <li>用手机 App 扫描上方二维码；也可以手动输入下面的 Host 地址 + 6 位配对码。</li>
       <li>配对成功后，手机即可继续电脑上的 DSH 会话。关闭本页不影响连接。</li>
     </ol>
