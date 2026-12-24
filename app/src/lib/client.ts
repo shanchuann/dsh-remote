@@ -252,6 +252,11 @@ export class RemoteClient {
     return this.request('GET', '/v1/screens');
   }
 
+  /** POST /v1/screens/:id/click — click a screen-local pixel on the Host desktop. */
+  clickScreen(id: string, x: number, y: number, button: 'left' | 'right' | 'middle' = 'left'): Promise<{ clicked: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/click', { x, y, button });
+  }
+
   /** POST /v1/vpn/peers — register this device's WireGuard public key with the Host. */
   registerVpnPeer(publicKey: string, name?: string): Promise<WireGuardPeer> {
     return this.request('POST', '/v1/vpn/peers', { publicKey, ...(name ? { name } : {}) });

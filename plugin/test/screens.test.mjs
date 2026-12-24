@@ -27,10 +27,12 @@ test("non-Windows hosts advertise no screen support", async () => {
 test("authenticated screens API lists monitors and returns JPEG frames", async () => {
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9, 0x01, 0x02]);
   let disposed = 0;
+  const clicks = [];
   const screens = {
     supported: true,
     async list() { return [{ id: "screen-0", name: "DISPLAY1", primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { id: "screen-1", name: "DISPLAY2", primary: false, x: 1920, y: 0, width: 2560, height: 1440 }]; },
     async capture(id) { if (id !== "screen-0") { const error = new Error("显示器不存在，请刷新显示器列表"); error.code = "invalid-argument"; throw error; } return jpeg; },
+    async click(id, x, y, button) { clicks.push([id, x, y, button]); if (id === "screen-9") { const error = new Error("显示器不存在，请刷新显示器列表"); error.code = "invalid-argument"; throw error; } },
     dispose() { disposed += 1; }
   };
   const harness = await startHarness({ screenCapture: screens });
@@ -40,6 +42,7 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     const paired = await pairDevice(harness);
     const host = await request(harness.baseUrl, "/v1/host", { token: paired.token });
     assert.equal(host.body.capabilities.screens, true);
+    assert.equal(host.body.capabilities.screenInput, true);
     const listed = await request(harness.baseUrl, "/v1/screens", { token: paired.token });
     assert.equal(listed.status, 200);
     assert.deepEqual(listed.body.screens.map((item) => item.id), ["screen-0", "screen-1"]);
@@ -56,5 +59,21 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     assert.equal(unauthFrame.status, 401);
     const missing = await request(harness.baseUrl, "/v1/screens/screen-0/frame", { token: paired.token, method: "POST" });
     assert.equal(missing.status, 405);
+    const clicked = await request(harness.baseUrl, "/v1/screens/screen-0/click", { token: paired.token, method: "POST", body: { x: 100, y: 50 } });
+    assert.equal(clicked.status, 200);
+    assert.deepEqual(clicked.body, { clicked: true });
+    assert.deepEqual(clicks[0], ["screen-0", 100, 50, "left"]);
+    const rightClick = await request(harness.baseUrl, "/v1/screens/screen-0/click", { token: paired.token, method: "POST", body: { x: 9, y: 7, button: "right" } });
+    assert.equal(rightClick.status, 200);
+    assert.deepEqual(clicks[1], ["screen-0", 9, 7, "right"]);
+    for (const badBody of [{ x: -1, y: 0 }, { x: 0.5, y: 0 }, { x: 0, y: 0, button: "side" }, {}]) {
+      const bad = await request(harness.baseUrl, "/v1/screens/screen-0/click", { token: paired.token, method: "POST", body: badBody });
+      assert.equal(bad.status, 400);
+      assert.equal(bad.body.error.code, "invalid-argument");
+    }
+    const missingScreen = await request(harness.baseUrl, "/v1/screens/screen-9/click", { token: paired.token, method: "POST", body: { x: 0, y: 0 } });
+    assert.equal(missingScreen.status, 400);
+    const unauthClick = await request(harness.baseUrl, "/v1/screens/screen-0/click", { method: "POST", body: { x: 0, y: 0 } });
+    assert.equal(unauthClick.status, 401);
   } finally { await harness.close(); assert.equal(disposed, 1); }
 });

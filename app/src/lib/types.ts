@@ -54,6 +54,8 @@ export interface Capabilities {
   wireguard?: boolean;
   /** Host exposes current monitor enumeration and screen frames. */
   screens?: boolean;
+  /** Host can forward screen clicks to the desktop. */
+  screenInput?: boolean;
   models?: boolean;
   problemQuestions?: boolean;
   attachments?: boolean;

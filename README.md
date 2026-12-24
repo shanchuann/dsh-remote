@@ -45,7 +45,7 @@ DSH Remote 由 [Host 插件](plugin/)和 [Android App](app/)组成。插件运�
 - 查看历史消息、流式回复、鲸鱼尾巴思考状态与用时、思考过程和工具结果；支持任务面板、文件改动与交付图片预览。
 - 发送文字和图片，或使用 Android 本地语音识别生成可编辑的文字草稿。运行中发送默认进入排队，输入框上方 Queue Dock 可逐条编辑、删除或引导（steer）；多个排队可折叠，内容单行省略；有文字时停止按钮会变为发送。
 - 在手机顶部弹窗中批准或拒绝工具请求，停止正在生成的回复；断线后自动重连并重新订阅当前会话；切后台或短暂空闲时复用存活连接（60 秒无数据才断开），重进最近会话先用缓存即时显示。
-- **远程屏幕**：在项目页左滑进入「远程屏幕」，实时查看 Windows 电脑当前屏幕；自动检测多个显示器并可在顶部切换（需要 Host 插件 0.1.21+）。
+- **远程屏幕与远程点击**：在项目页左滑进入远程屏幕页，按参考布局查看 Windows 电脑当前画面、在顶部选择显示器，并可点按画面向电脑发送鼠标左键；可切换「仅查看」避免误触（需要 Host 插件 0.1.22+；旧版仅查看）。
 - 使用六位配对码添加设备，每台设备独立认证，可在设置中撤销访问。
 - 内置 WireGuard 远程连接（Windows Host + Android）：Host 自动注册，手机在设置页点「连接 VPN」，首次允许 Android VPN 授权即可；每台设备动态生成独立密钥和私网地址，无需安装/导入 WireGuard 配置。
 
@@ -75,7 +75,7 @@ npm pack ./plugin --pack-destination ./dist
 
 ### 安装 Android App
 
-当前 Android 版本为 [0.1.28](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.28)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
+当前 Android 版本为 [0.1.29](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.29)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
 
 已配对设备启动时会自动恢复连接，并依次尝试保存的主地址和备用地址：扫码配对时优先局域网，局域网不可达再改用 Tailscale。恢复期间可点“取消”返回连接页；恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
 

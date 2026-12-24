@@ -6,6 +6,7 @@ import { sourceLoader } from './load-source.mjs';
 const load = sourceLoader();
 const { RemoteClient } = load('client');
 const { SseConnection, DEFAULT_IDLE_TIMEOUT_MS } = load('sse');
+const { screenPointForTap } = load('screen-input');
 const { ApiError } = load('errors');
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const event = (seq, type = 'assistant/message', data = {}) => ({ type, seq, data });
@@ -548,4 +549,25 @@ test('loadScreens returns the Host monitor list for the remote display page', as
   assert.equal(calls, 1);
   h.FakeClient.latest.listScreens = async () => ({});
   assert.deepEqual(await h.actions.loadScreens(), []);
+});
+
+test('clickScreen forwards screen-local pointer coordinates to the Host', async () => {
+  const h = harness(); await h.actions.restore();
+  const calls = [];
+  h.FakeClient.latest.clickScreen = async (...args) => { calls.push(args); return { clicked: true }; };
+  assert.equal(await h.actions.clickScreen('screen-1', 12, 34), true);
+  assert.deepEqual(calls[0], ['screen-1', 12, 34, 'left']);
+  assert.equal(await h.actions.clickScreen('screen-0', 500, 700, 'right'), true);
+  assert.deepEqual(calls[1], ['screen-0', 500, 700, 'right']);
+  h.FakeClient.latest.clickScreen = async () => ({ clicked: false });
+  assert.equal(await h.actions.clickScreen('screen-0', 0, 0), false);
+});
+
+test('screen taps map linearly to physical monitor pixels and clamp at edges', () => {
+  assert.deepEqual(screenPointForTap(50, 25, 100, 50, 1920, 1080), { x: 960, y: 540 });
+  assert.deepEqual(screenPointForTap(0, 0, 100, 50, 1920, 1080), { x: 0, y: 0 });
+  assert.deepEqual(screenPointForTap(100, 50, 100, 50, 1920, 1080), { x: 1919, y: 1079 });
+  assert.deepEqual(screenPointForTap(99.9, 49.9, 100, 50, 1920, 1080), { x: 1918, y: 1077 });
+  assert.equal(screenPointForTap(10, 10, 0, 50, 1920, 1080), null);
+  assert.equal(screenPointForTap(Number.NaN, 10, 100, 50, 1920, 1080), null);
 });

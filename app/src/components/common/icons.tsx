@@ -1,4 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import type { ComponentProps } from 'react';
 import type { ColorValue } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -59,6 +60,13 @@ export const ShareIcon = fromFeather('share-2');
 export const TerminalIcon = fromFeather('terminal');
 export const SearchIcon = fromFeather('search');
 export const UsersIcon = fromFeather('users');
+export function KeyboardIcon({ size = 20, color }: CommonIconProps) {
+  return <MaterialIcons name="keyboard" size={size} color={typeof color === 'string' ? color : FALLBACK} />;
+}
+export const MonitorIcon = fromFeather('monitor');
+export const FolderPlusIcon = fromFeather('folder-plus');
+export const BellIcon = fromFeather('bell');
+export const MousePointerIcon = fromFeather('mouse-pointer');
 
 export const BranchIcon = fromMaterial('BranchIcon');
 export const UsageIcon = fromMaterial('UsageIcon');

@@ -130,6 +130,8 @@ export interface RemoteActions {
   switchBaseUrl(baseUrl: string, fallbackBaseUrl?: string): Promise<boolean>;
   /** Enumerate the Host's monitors for the remote screen viewer. */
   loadScreens(): Promise<ScreenInfo[]>;
+  /** Send one screen-local pixel click to the Host desktop. */
+  clickScreen(screenId: string, x: number, y: number, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
   selectModel(selection: ModelSelection): Promise<void>;
   loadModels(): Promise<void>;
   refreshHost(): Promise<void>;
@@ -805,6 +807,11 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     async loadScreens() {
       const result = await requireClient().listScreens();
       return Array.isArray(result?.screens) ? result.screens : [];
+    },
+
+    async clickScreen(screenId, x, y, button = 'left') {
+      const result = await requireClient().clickScreen(screenId, x, y, button);
+      return result?.clicked !== false;
     },
 
     async switchBaseUrl(baseUrl, fallbackBaseUrl) {

@@ -26,6 +26,7 @@ const DEFAULT_CAPABILITIES = Object.freeze({
   problemQuestions: false,
   attachments: false,
   screens: false,
+  screenInput: false,
   wireguard: false,
   images: true,
   queueActions: false
@@ -210,7 +211,7 @@ export class RemoteService {
       platform: asString(isRecord(raw) ? raw.platform : undefined) ?? process.platform,
       dshVersion: asString(isRecord(raw) ? raw.dshVersion : undefined) ?? "unknown",
       defaultCwd: asString(isRecord(raw) ? raw.defaultCwd : undefined) ?? process.cwd(),
-      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, wireguard: this.vpn?.configured === true }
+      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, screenInput: this.screens?.supported === true && typeof this.screens.click === "function", wireguard: this.vpn?.configured === true }
     };
   }
 
@@ -512,6 +513,21 @@ export class RemoteService {
     catch (error) {
       if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
       throw apiError("stream-unavailable", error?.message ?? "无法截取电脑屏幕");
+    }
+  }
+
+  /** POST /v1/screens/:id/click — forward a screen-local pointer click to the Host desktop. */
+  async clickScreen(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.click !== "function") throw apiError("feature-unavailable", "Host 未启用远程点击控制");
+    const id = requireString(screenId, "screenId", 32);
+    const x = body?.x; const y = body?.y;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x > 100000 || y > 100000) throw apiError("invalid-argument", "点击坐标必须是显示器内的非负整数像素");
+    const button = body?.button === undefined ? "left" : body.button;
+    if (button !== "left" && button !== "right" && button !== "middle") throw apiError("invalid-argument", "button must be left, right or middle");
+    try { await this.screens.click(id, x, y, button); return { clicked: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法点击电脑屏幕");
     }
   }
 
