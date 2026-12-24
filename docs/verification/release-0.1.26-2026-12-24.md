@@ -29,7 +29,7 @@
 | APK SHA-256 | `629b8a9d4b2cf86242c0ad469a4a06fe56f11b39b13b99138e19608fc385ea41` |
 | 插件 tgz SHA-256 | `f87db810aa70913c6dc607e57027fe98ba19cf5413ad771d1550095f56061a84` |
 | 控制面公网 / 真实 wg0 | `https://vpn.shanchuann.cn/health` 正常；实际创建/删除测试网络时 `wg show wg0` 出现并清理 Host/手机 peer |
-| Host 实机 | 桌面 DSH profile 使用本地链接的 Host 插件 0.1.20；控制面自动注册，`dshwg` 为 `10.67.0.18/32`，`WireGuardTunnel$dshwg` Running/Automatic，与服务器握手成功；`POST /v1/vpn/peers` 临时设备获 `.19`，撤销后 `.19` 被移除 |
+| Host 实机 | 桌面 DSH profile 已安装 npm 官方源 Host 插件 0.1.20（发布前用本地链接联调，发布成功后已切回 registry，无本地 link 依赖）；控制面自动注册，`dshwg` 为 `10.67.0.18/32`，`WireGuardTunnel$dshwg` Running/Automatic，与服务器握手成功；`POST /v1/vpn/peers` 临时设备获 `.19`，撤销后 `.19` 被移除 |
 | Android 实机 | 用户确认新 APK 的软件本体内置 VPN 成功连接并远程访问 Host |
 | npm 发布 | `v0.1.20` 标签触发的 GitHub Actions run `51548852686` 成功（publish step success）；npm 官方 registry `latest = 0.1.20`，version `0.1.20`，`dist.shasum = 20a6fd76ae6128471e7a6a71e3dfbce1f63dd84d`，`dist.integrity = sha512-5O74qBYrcNeRqfjLxXJvGb/5bQLScA6GdqWBwWeRvf8ZKUXzTY13c4Xct73eXXs2zpksRVA40U4xl/kRxFzd8w==` |
 | GitHub Release | `android-v0.1.26` 已发布，三个附件：APK 149,013,779 bytes、tgz 126,867 bytes、`SHA256SUMS.txt` |
