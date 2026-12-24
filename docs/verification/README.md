@@ -4,6 +4,7 @@
 
 | 记录 | 范围 |
 |---|---|
+| [Android 0.1.29 / Host 0.1.22 发布验证](release-0.1.29-2026-12-24.md) | 0.1.29 APK、0.1.22 点击/DPI Host 发布、npm 核验、桌面 profile 更新与线上点击验证 |
 | [远程控制重设计、点击交互与画面修复](remote-control-2026-12-24.md) | 参考图同构 beUI 远程控制页、屏幕点击 API、双缓冲去闪烁、逐显示器 DPI 修复；0.1.29 APK |
 | [Android 0.1.28 / Host 0.1.21 发布验证](release-0.1.28-2026-12-24.md) | 0.1.28 APK、0.1.21 远程屏幕 Host 发布、npm/registry 核验、桌面 npm 更新与线上验证 |
 | [Android 0.1.26 发布验证](release-0.1.26-2026-12-24.md) | 0.1.26 APK、0.1.20 Host 发布成功、npm/registry 核验与验证汇总 |
