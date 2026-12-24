@@ -60,8 +60,10 @@ export function QueueDock({
   const expanded = queued.length === 1 || !collapsed || interactionActive;
   const listVisible = queued.length === 1 || expanded;
   return (
-    <View pointerEvents="box-none" className="mx-6" style={{ marginBottom: -12 }}>
-      <View className="overflow-hidden rounded-t-2xl border border-b-0 border-border-strong bg-surface">
+    // Composer adds 12dp top padding. Cancel it and tuck the dock 10dp under
+    // the capsule's rounded top so both edges read as one attached surface.
+    <View pointerEvents="box-none" className="mx-6" style={{ marginBottom: -22 }}>
+      <View className="overflow-hidden rounded-t-2xl border border-b-0 border-border-strong bg-surface" style={{ paddingBottom: 10 }}>
         {queued.length > 1 ? (
           <Pressable
             accessibilityRole="button"
