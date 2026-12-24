@@ -93,6 +93,8 @@ npm publish ./dist/dsh-remote-harness-0.1.16.tgz --access public --registry http
 
 2026-12-24 通过 `v0.1.19` 标签发布 DSH Remote 0.1.25 配套 Host 插件（局域网优先、审批字段修复等），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51506047885) 成功，npm 官方 registry 的 `latest` 已指向 0.1.19，SHA-1 为 `aea4d941a2cad173af0e78cb306060beb1ee2746`。
 
+2026-12-24 通过 `v0.1.20` 标签发布 DSH Remote 0.1.26 配套 Host 插件（动态 WireGuard、Queue Dock、发送/停止切换），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51548852686) 成功，npm 官方 registry 的 `latest` 已指向 0.1.20，`dist.shasum` 为 `20a6fd76ae6128471e7a6a71e3dfbce1f63dd84d`，完整性 `sha512-5O74qBYrcNeRqfjLxXJvGb/5bQLScA6GdqWBwWeRvf8ZKUXzTY13c4Xct73eXXs2zpksRVA40U4xl/kRxFzd8w==`。
+
 ## 从当前离线包迁移
 
 1. 确认 npm 官方源已经提供 0.1.16 或更高的所需版本。

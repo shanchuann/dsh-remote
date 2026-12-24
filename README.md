@@ -74,7 +74,7 @@ npm pack ./plugin --pack-destination ./dist
 
 ### 安装 Android App
 
-当前 Android 版本为 [0.1.25](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.25)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
+当前 Android 版本为 [0.1.26](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.26)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
 
 已配对设备启动时会自动恢复连接，并依次尝试保存的主地址和备用地址：扫码配对时优先局域网，局域网不可达再改用 Tailscale。恢复期间可点“取消”返回连接页；恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
 
