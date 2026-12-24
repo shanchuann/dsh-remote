@@ -40,3 +40,17 @@ jobs:
       - name: Unit tests
         working-directory: app
         run: node --test src/lib/__tests__/*.test.ts src/lib/__tests__/*.test.mjs
+
+  vpn-control:
+    name: WireGuard control API tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run control API tests
+        run: node --test vpn-server/test/*.test.mjs

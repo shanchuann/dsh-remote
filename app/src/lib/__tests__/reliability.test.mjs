@@ -401,3 +401,73 @@ test('busy prompts preserve queue and steer modes and mark their delivery state'
   assert.equal(calls[1].payload.content[0].text, 'now');
   await h.actions.disconnect();
 });
+
+test('session state queue replaces rows and removes the matching optimistic pending bubble', async () => {
+  const h = harness(); await h.actions.restore();
+  h.FakeClient.latest.getSession = async () => ({ header: { cwd: 'D:/old' }, state: { active: true, running: true, queue: [{ id: 'q0', placement: 'queued', text: 'from detail' }] } });
+  await h.actions.openSession('a');
+  assert.deepEqual(h.store.getState().current.queue.map((item) => item.id), ['q0']);
+  h.store.setState((state) => ({ current: { ...state.current, pendingUser: [
+    { requestId: 'r1', text: 'later', time: 1, status: 'sending' },
+    { requestId: 'keep', text: 'keep', time: 2, status: 'sending' },
+  ] } }));
+  h.FakeClient.latest.emit('state', { sessionId: 'a', state: { active: true, running: true, pendingInput: [], queue: [
+    { id: 'q1', placement: 'queued', requestId: 'r1', text: 'later' },
+    { id: 'q2', placement: 'queued', text: 'second' },
+    { id: 'ctx', placement: 'context', text: 'hidden' },
+  ] } });
+  const current = h.store.getState().current;
+  assert.deepEqual(current.queue.map((item) => item.id), ['q1', 'q2']);
+  assert.deepEqual(current.pendingUser.map((item) => item.requestId), ['keep']);
+  assert.equal(current.running, true);
+});
+
+test('updateQueuedPrompt edits and guides rows through the Host queue endpoint', async () => {
+  const h = harness(); await h.actions.restore(); await h.actions.openSession('a');
+  const calls = [];
+  h.FakeClient.latest.updateQueue = async (...args) => { calls.push(args); return { accepted: true }; };
+  h.FakeClient.latest.emit('state', { sessionId: 'a', state: { active: true, running: true, pendingInput: [], queue: [
+    { id: 'q1', placement: 'queued', text: 'old' },
+    { id: 'q2', placement: 'queued', text: 'second' },
+  ] } });
+  assert.equal(await h.actions.updateQueuedPrompt('q1', { kind: 'edit', text: 'new text' }), true);
+  assert.deepEqual(calls[0], ['a', 'q1', { action: 'edit', text: 'new text' }]);
+  assert.equal(h.store.getState().current.queue.find((item) => item.id === 'q1').text, 'new text');
+  assert.equal(await h.actions.updateQueuedPrompt('q2', { kind: 'steer' }), true);
+  assert.deepEqual(calls[1], ['a', 'q2', { action: 'steer' }]);
+  assert.equal(h.store.getState().current.queue.find((item) => item.id === 'q2').placement, 'steering');
+  h.FakeClient.latest.updateQueue = async () => { throw new ApiError(404, 'not-found', 'queued item is no longer pending'); };
+  assert.equal(await h.actions.updateQueuedPrompt('q1', { kind: 'steer' }), false);
+  assert.match(h.store.getState().current.error, /排队消息|不存在/);
+  await h.actions.disconnect();
+});
+
+test('requestWireGuardPeer validates and normalizes the Host peer payload', async () => {
+  const h = harness(); await h.actions.restore();
+  const key = 'A'.repeat(43) + '=';
+  const reply = { endpoint: '203.0.113.5:51820', serverPublicKey: key, address: '10.67.0.19', prefixLength: 32, allowedIps: ['10.67.0.16/28'], subnet: '10.67.0.16/28', hostAddress: '10.67.0.18', mtu: 1420 };
+  const calls = [];
+  h.FakeClient.latest.registerVpnPeer = async (...args) => { calls.push(args); return reply; };
+  const peer = await h.actions.requestWireGuardPeer(key, 'Pixel');
+  assert.deepEqual(calls[0], [key, 'Pixel']);
+  assert.deepEqual(peer, reply);
+  h.FakeClient.latest.registerVpnPeer = async () => ({ ...reply, serverPublicKey: 'bad' });
+  await assert.rejects(() => h.actions.requestWireGuardPeer(key), /WireGuard 配置无效/);
+});
+
+test('switchBaseUrl moves the same token to the tunnel URL and records the direct fallback', async () => {
+  const h = harness(); await h.actions.restore();
+  const previous = h.FakeClient.latest;
+  const host = { hostId: 'host-vpn', name: 'Home PC', protocol: 1, capabilities: { wireguard: true }, devices: [] };
+  h.FakeClient.prototype.health = async function () { return { protocol: 1 }; };
+  h.FakeClient.prototype.host = async function () { return host; };
+  assert.equal(await h.actions.switchBaseUrl('http://10.67.0.18:8790', 'http://192.168.1.7:8790'), true);
+  const current = h.store.getState().current;
+  const state = h.store.getState();
+  assert.equal(state.connection.baseUrl, 'http://10.67.0.18:8790');
+  assert.equal(state.connection.status, 'connected');
+  assert.equal(state.host.hostId, 'host-vpn');
+  assert.equal(previous.disconnected, true);
+  assert.notEqual(h.FakeClient.latest, previous);
+  assert.equal(current.sessionId, undefined);
+});

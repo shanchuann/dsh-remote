@@ -58,6 +58,8 @@ export function normalizeConfig(raw) {
   const host = optionalString(source.host) ?? DEFAULT_CONFIG.host;
   const requestedLevel = optionalString(source.logLevel);
   const logLevel = LOG_LEVELS.includes(requestedLevel) ? requestedLevel : DEFAULT_CONFIG.logLevel;
+  const vpnControlUrl = optionalString(source.vpnControlUrl);
+  const vpnEnrollToken = optionalString(source.vpnEnrollToken);
   return {
     port: parsePort(source.port),
     host,
@@ -65,7 +67,11 @@ export function normalizeConfig(raw) {
     deviceTtlDays: parsePositive(source.deviceTtlDays, DEFAULT_CONFIG.deviceTtlDays, "deviceTtlDays"),
     logLevel,
     dshHome: optionalString(source.dshHome),
-    dataDir: optionalString(source.dataDir)
+    dataDir: optionalString(source.dataDir),
+    // Optional dynamic WireGuard provisioning. Omit when unset so the legacy
+    // normalized config shape stays byte-for-byte compatible.
+    ...(vpnControlUrl ? { vpnControlUrl } : {}),
+    ...(vpnEnrollToken ? { vpnEnrollToken } : {})
   };
 }
 

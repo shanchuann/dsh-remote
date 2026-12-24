@@ -46,6 +46,7 @@ import {
   mergeEventLists,
   modelFromEvent,
   modelFromProjections,
+  normalizeQueue,
   removeApproval,
   removeConfirmedPending,
   removeSessionRow,
@@ -69,6 +70,7 @@ import type {
   ModelSelection,
   PendingUser,
   PromptImage,
+  QueuedPromptUpdate,
   SessionEventPayload,
   SessionRow,
   SessionStatePayload,
@@ -76,9 +78,11 @@ import type {
   SnapshotPayload,
   WorkspaceRow,
   WorkspaceChangeSummary,
+  WireGuardPeer,
   WorkspaceDiff,
 } from './types';
 import { PROTOCOL_VERSION } from './types';
+import { normalizeWireGuardPeer } from './wireguard-config';
 
 /** Input for connect() (protocol 1.2 / 1.3). */
 export interface ConnectInput {
@@ -117,6 +121,12 @@ export interface RemoteActions {
   sendPrompt(text: string, options?: { mode?: 'queue' | 'steer'; images?: PromptImage[] }): Promise<void>;
   cancel(): Promise<void>;
   answerApproval(id: string, decision: ApprovalDecision): Promise<void>;
+  /** Edit or guide (steer) one prompt that is still waiting in the Host queue. */
+  updateQueuedPrompt(itemId: string, update: QueuedPromptUpdate): Promise<boolean>;
+  /** Ask the paired Host to register this phone's WireGuard public key and return its peer config. */
+  requestWireGuardPeer(publicKey: string, name?: string): Promise<WireGuardPeer>;
+  /** Move the live client onto another reachable base URL (e.g. after embedded VPN connects). */
+  switchBaseUrl(baseUrl: string, fallbackBaseUrl?: string): Promise<boolean>;
   selectModel(selection: ModelSelection): Promise<void>;
   loadModels(): Promise<void>;
   refreshHost(): Promise<void>;
@@ -153,6 +163,7 @@ function createEmptyCurrent(): CurrentSessionState {
     streaming: emptyStreaming(),
     pendingApprovals: [],
     pendingUser: [],
+    queue: [],
     loading: false,
     hasMore: false,
     cursor: null,
@@ -337,11 +348,20 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     set((state) => {
       if (state.current.sessionId !== payload.sessionId) return {};
       const running = typeof next.running === 'boolean' ? next.running : state.current.running;
+      const queue = Array.isArray(next.queue) || next.queue === null ? normalizeQueue(next.queue) : state.current.queue;
+      // Once the Host reports a queued prompt, the queue dock owns its row; drop
+      // the temporary optimistic bubble instead of showing the prompt twice.
+      const queuedRequests = new Set(queue.map((item) => item.requestId).filter(Boolean));
+      const pendingUser = queuedRequests.size > 0
+        ? state.current.pendingUser.filter((item) => !queuedRequests.has(item.requestId))
+        : state.current.pendingUser;
       return {
         current: {
           ...state.current,
           running,
           active: typeof next.active === 'boolean' ? next.active : state.current.active,
+          queue,
+          pendingUser,
           // A finished turn must not leave a spinner behind.
           streaming: running ? state.current.streaming : { ...state.current.streaming, active: false },
         },
@@ -740,8 +760,54 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       }
     },
 
-    async disconnect() {
-      sessionGeneration += 1;
+    async requestWireGuardPeer(publicKey, name) {
+      const result = await requireClient().registerVpnPeer(publicKey, name);
+      const peer = normalizeWireGuardPeer(result);
+      if (!peer) throw new Error('Host 返回的 WireGuard 配置无效');
+      return peer;
+    },
+
+    async switchBaseUrl(baseUrl, fallbackBaseUrl) {
+      const normalized = normalizeBaseUrl(baseUrl);
+      const previous = client;
+      const token = previous?.token ?? activeToken;
+      if (!previous || !token) throw new Error('当前没有已连接的 Host');
+      const next = new RemoteClient({ baseUrl: normalized, token });
+      try {
+        const health = await next.health();
+        if (typeof health.protocol === 'number' && health.protocol !== PROTOCOL_VERSION) {
+          throw new ApiError(0, 'protocol-unsupported', 'Host 协议版本不兼容（' + health.protocol + '）');
+        }
+        const host = await next.host();
+        if (client !== previous) { next.disconnect(); return false; }
+        attachClient(next);
+        // The new URL is a reconnect of the same Host connection: preserve the
+        // open session and let the new stream re-open its subscription.
+        streamOpened = true;
+        next.connectEvents();
+        set((state) => ({
+          connection: { ...state.connection, status: 'connected', baseUrl: normalized, host, error: undefined, needsPairing: false },
+          host, devices: host.devices ?? [],
+        }));
+        const meta = await loadConnectionMeta();
+        if (meta) {
+          await saveConnectionMeta({
+            ...meta,
+            baseUrl: normalized,
+            ...(fallbackBaseUrl && fallbackBaseUrl !== normalized ? { altBaseUrl: fallbackBaseUrl } : {}),
+            hostId: host.hostId ?? meta.hostId,
+            hostName: host.name ?? meta.hostName,
+          });
+        }
+        void get().actions.refreshSessions();
+        return true;
+      } catch (error) {
+        next.disconnect();
+        throw error;
+      }
+    },
+
+    async disconnect() {      sessionGeneration += 1;
       activeToken = null;
       flushAssistantFrames();
       const sessionId = get().current.sessionId;
@@ -844,6 +910,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
           active: typeof detail.state?.active === 'boolean' ? detail.state.active : state.current.active,
           running: typeof detail.state?.running === 'boolean' ? detail.state.running : state.current.running,
           cwd: detail.header?.cwd ?? state.current.cwd,
+          ...(detail.state && (Array.isArray(detail.state.queue) || detail.state.queue === null) ? { queue: normalizeQueue(detail.state.queue) } : {}),
         } }));
         await active.openSession(id);
       } catch (error) {
@@ -961,6 +1028,27 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
           }
         }
         markPendingFailed(set, requestId, error);
+      }
+    },
+
+    async updateQueuedPrompt(itemId, update) {
+      const sessionId = get().current.sessionId;
+      if (!sessionId) return false;
+      try {
+        const active = requireClient();
+        const body = update.kind === 'edit' ? { action: 'edit' as const, text: update.text } : { action: 'steer' as const };
+        await active.updateQueue(sessionId, itemId, body);
+        set((state) => state.current.sessionId !== sessionId ? {} : ({
+          current: {
+            ...state.current,
+            error: undefined,
+            queue: state.current.queue.map((item) => item.id !== itemId ? item : update.kind === 'edit' ? { ...item, text: update.text } : { ...item, placement: 'steering' as const }),
+          },
+        }));
+        return true;
+      } catch (error) {
+        set((state) => state.current.sessionId !== sessionId ? {} : ({ current: { ...state.current, error: describeError(error) } }));
+        return false;
       }
     },
 

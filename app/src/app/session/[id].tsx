@@ -38,8 +38,8 @@ import { TaskPanel } from "../../components/chat/task-panel";
 import { BlurFadeEdge } from "../../components/common/blur-fade-edge";
 import { SessionFilesProvider } from "../../components/chat/session-files";
 import { SubagentSheet } from "../../components/chat/subagent-sheet";
-import { RunStartProvider } from "../../components/loading-states";
-import { loadSendMode, saveSendMode, type SendMode } from "../../lib/send-mode";
+import { QueueDock } from "../../components/chat/queue-dock";
+import { RunningWhaleStatus, useRunStartedAt } from "../../components/loading-states";
 
 /** Resolves expo-router's string | string[] param into a plain id. */
 function useSessionIdParam(): string | undefined {
@@ -81,6 +81,7 @@ export default function SessionScreen() {
   const events = useRemoteStore((state) => state.current.events);
   const streaming = useRemoteStore((state) => state.current.streaming);
   const pendingUser = useRemoteStore((state) => state.current.pendingUser);
+  const queue = useRemoteStore((state) => state.current.queue);
   const imagePreviews = useRemoteStore((state) => state.current.imagePreviews);
   const [visit, setVisit] = useState(0);
   const pendingApprovals = useRemoteStore((state) => state.current.pendingApprovals);
@@ -103,17 +104,7 @@ export default function SessionScreen() {
   const [showTurns, setShowTurns] = useState(false);
   const [answering, setAnswering] = useState<{ id: string; decision: "allow" | "reject" } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [sendMode, setSendModeState] = useState<SendMode>("queue");
-
-  useEffect(() => {
-    let active = true;
-    void loadSendMode().then((mode) => { if (active) setSendModeState(mode); });
-    return () => { active = false; };
-  }, []);
-  const setSendMode = useCallback((mode: SendMode) => {
-    setSendModeState(mode);
-    void saveSendMode(mode);
-  }, []);
+  const runStartedAt = useRunStartedAt(running);
 
   const connected = connection.status === "connected";
   // Only the focused screen owns a subscription. A parent remains mounted
@@ -165,9 +156,9 @@ export default function SessionScreen() {
     if (!trimmed && (images === undefined || images.length === 0)) return;
     setDraft("");
     listRef.current?.scrollToEnd();
-    // Outside a live turn both modes mean the same thing; the Host expects queue.
-    void actions.sendPrompt(trimmed, { images, mode: running ? sendMode : "queue" });
-  }, [actions, running, sendMode]);
+    // Always queue while a turn is running; the queue dock offers edit / guide.
+    void actions.sendPrompt(trimmed, { images, mode: "queue" });
+  }, [actions]);
 
   const quoteMessage = useCallback((text: string) => {
     setDraft(current => [current.trimEnd(), text.split('\n').map(line => '> ' + line).join('\n')].filter(Boolean).join('\n\n') + '\n\n');
@@ -257,7 +248,6 @@ export default function SessionScreen() {
       >
         <View className="flex-1">
         <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
-        <RunStartProvider running={running}>
         {showSkeleton ? (
           <View className="flex-1" style={{ paddingTop: headerHeight }}><ChatSkeleton /></View>
         ) : showEmpty ? (
@@ -269,8 +259,6 @@ export default function SessionScreen() {
             key={sessionId + ':' + visit}
             ref={listRef}
             items={items}
-            running={running}
-            streaming={streaming.text.length > 0}
             showTurns={showTurns}
             hasMore={hasMore}
             loadingOlder={loadingOlder}
@@ -278,13 +266,14 @@ export default function SessionScreen() {
             onFollowChange={handleFollowChange}
           />
         )}
-        </RunStartProvider>
         </BlurTargetView>
         {footerHeight > 0 ? (
           <BlurFadeEdge blurTarget={blurTarget} edge="bottom" height={Math.min(footerHeight, 112)} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }} />
         ) : null}
         {showSkeleton ? null : <View pointerEvents="box-none" className="absolute bottom-0 left-0 right-0" onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>
         <TaskPanel key={sessionId} value={todos} teamTasks={teamTasks} />
+        {running ? <View className="px-4 pb-1"><RunningWhaleStatus startedAt={runStartedAt} /></View> : null}
+        <QueueDock items={queue} running={running} enabled={host?.capabilities?.queueActions === true} onUpdate={actions.updateQueuedPrompt} />
         <View pointerEvents="box-none">
         {showSkeleton ? null : (
           <Composer
@@ -295,13 +284,7 @@ export default function SessionScreen() {
             onStop={stop}
             running={running}
             disabled={!sessionId || connection.status !== "connected"}
-            sendMode={sendMode}
-            onSendModeChange={setSendMode}
-            placeholder={running
-              ? sendMode === "steer"
-                ? "运行中：发送将同步插入当前回复…"
-                : "运行中：发送将排队到下一条…"
-              : "给 DSH 发消息…"}
+            placeholder={running ? "运行中：发送将排队到下一条…" : "给 DSH 发消息…"}
           />
         )}
         </View>

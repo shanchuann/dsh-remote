@@ -48,6 +48,10 @@ export interface Health {
 export interface Capabilities {
   assistantStream?: boolean;
   approvals?: boolean;
+  /** Host supports real-time queue state plus edit/steer/remove actions. */
+  queueActions?: boolean;
+  /** Host can provision per-device WireGuard peers and the App can run its own tunnel. */
+  wireguard?: boolean;
   models?: boolean;
   problemQuestions?: boolean;
   attachments?: boolean;
@@ -67,6 +71,18 @@ export interface Device {
   lastSeenAt?: number;
   /** True for the device that made the request. */
   current?: boolean;
+}
+
+/** Per-device connection data returned by POST /v1/vpn/peers. */
+export interface WireGuardPeer {
+  endpoint: string;
+  serverPublicKey: string;
+  address: string;
+  prefixLength?: number;
+  allowedIps: string[];
+  subnet?: string;
+  hostAddress: string;
+  mtu?: number;
 }
 
 /** GET /v1/host. */
@@ -170,12 +186,28 @@ export interface SessionHeader {
   [key: string]: unknown;
 }
 
+/** One still-pending user prompt shown in the queue dock. */
+export interface QueuedPrompt {
+  id: string;
+  /** queued: waiting for the next turn; steering: already guided into the current turn. */
+  placement: 'queued' | 'steering';
+  /** The prompt requestId the App sent (rpcId). */
+  requestId?: string;
+  text: string;
+  imageCount?: number;
+  fileCount?: number;
+}
+
+/** Local edit or guide (steer) action for a queued prompt. */
+export type QueuedPromptUpdate = { kind: 'edit'; text: string } | { kind: 'steer' };
+
 /** Live session state (protocol 3.5 / SSE session.state). */
 export interface SessionState {
   active: boolean;
   running: boolean;
-  queue?: unknown[];
+  queue?: QueuedPrompt[] | null;
   pendingInput?: unknown[];
+  cursor?: number;
   [key: string]: unknown;
 }
 
@@ -502,6 +534,8 @@ export interface PendingUser {
 /** Everything the chat screen needs about the open session. */
 export interface CurrentSessionState {
   sessionId?: string;
+  /** Pending prompts reported by Host state; rendered above the composer. */
+  queue: QueuedPrompt[];
   title?: string;
   cwd?: string;
   running: boolean;

@@ -72,7 +72,7 @@ export class FakeBridge {
       platform: "win32",
       dshVersion: "0.2.2-rc.1",
       defaultCwd: "D:\\Code\\demo",
-      capabilities: { assistantStream: true, approvals: true, models: true, images: true },
+      capabilities: { assistantStream: true, approvals: true, models: true, images: true, queueActions: true },
       ...(settings.host ?? {})
     };
     this.sessions = settings.sessions ?? [makeSessionRow({ sessionId: "session-1" })];
@@ -95,6 +95,7 @@ export class FakeBridge {
     this.modelCalls = [];
     this.createCalls = [];
     this.answerCalls = [];
+    this.queueCalls = [];
     this.approvals = new Map();
     this.initCalls = 0;
     this.disposed = false;
@@ -244,6 +245,16 @@ export class FakeBridge {
     const row = makeSessionRow({ cwd: options?.cwd, agentPreset: options?.agentPreset });
     this.sessions.unshift(row);
     return { sessionId: row.sessionId, agentPreset: options?.agentPreset };
+  }
+
+  async updateQueue(sessionId, itemId, action) {
+    if (!this.sessions.some((session) => session.sessionId === sessionId)) {
+      const error = new Error('session ' + sessionId + ' not found');
+      error.code = 'session-not-found';
+      throw error;
+    }
+    this.queueCalls.push({ sessionId, itemId, action });
+    return { accepted: true };
   }
 
   async listApprovals() {

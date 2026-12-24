@@ -1,0 +1,2 @@
+-keep class com.wireguard.** { *; }
+-keep class dev.dsh.wireguard.** { *; }

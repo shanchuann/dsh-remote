@@ -51,6 +51,46 @@ function detectDshVersion() {
   return undefined;
 }
 
+/** Map one DSH queued inbox item to the mobile protocol's compact queue row. */
+export function mapQueuedItem(item) {
+  if (!item || typeof item !== 'object' || typeof item.id !== 'string') return null;
+  const placement = item.placement === 'queued' || item.placement === 'steering' ? item.placement : 'context';
+  const parts = [];
+  let imageCount = 0;
+  let fileCount = 0;
+  if (Array.isArray(item.content)) {
+    for (const block of item.content) {
+      if (!block || typeof block !== 'object') continue;
+      if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text);
+      else if (block.type === 'image') imageCount += 1;
+      else if (block.type === 'file') fileCount += 1;
+    }
+  }
+  return {
+    id: item.id,
+    placement,
+    ...(typeof item.rpcId === 'string' && item.rpcId.length > 0 ? { requestId: item.rpcId } : {}),
+    text: parts.join('\n'),
+    ...(imageCount > 0 ? { imageCount } : {}),
+    ...(fileCount > 0 ? { fileCount } : {})
+  };
+}
+
+/** Complete Session state replacement in the protocol's queue shape. */
+export function mapSessionState(state) {
+  const value = state && typeof state === 'object' ? state : {};
+  const queue = Array.isArray(value.queue)
+    ? value.queue.filter((item) => item && typeof item === 'object' && (item.placement === 'queued' || item.placement === 'steering')).map(mapQueuedItem).filter(Boolean)
+    : null;
+  return {
+    cursor: Number.isInteger(value.cursor) ? value.cursor : 0,
+    active: value.active === true,
+    running: value.running === true,
+    queue,
+    pendingInput: Array.isArray(value.pendingInput) ? value.pendingInput.filter((item) => typeof item === 'string') : []
+  };
+}
+
 function localizeApprovalReason(value) {
   if (typeof value === 'string' && value.trim()) return value.trim();
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -196,6 +236,7 @@ export class DshBridge {
       capabilities: {
         assistantStream: true,
         approvals: this.approvalService !== undefined,
+        queueActions: typeof this.controller?.observeState === 'function' && typeof this.controller?.updateQueue === 'function',
         models: true,
         messageFork: true,
         messageFeedback: Boolean(this.ctx.get('messageFeedback')),
@@ -263,7 +304,9 @@ export class DshBridge {
       sessionId,
       title: mapped.title,
       header: { id: sessionId, createdAt: mapped.createdAt, cwd: mapped.cwd, agentPreset: mapped.agentPreset },
-      state: stateValue || { active: false, running: false, queue: null, pendingInput: [] },
+      state: stateValue === null || stateValue === undefined
+        ? { active: false, running: false, queue: null, pendingInput: [] }
+        : mapSessionState(stateValue),
       projections: projections || null,
       row: mapped
     };
@@ -320,6 +363,8 @@ export class DshBridge {
     const query = options || {};
     const emit = typeof onFrame === 'function' ? onFrame : () => {};
     const ac = new AbortController();
+    const stateAc = new AbortController();
+    const canObserveState = typeof this.controller.observeState === 'function';
     const previous = this.follows.get(sessionId);
     if (previous !== undefined) previous.close();
     const request = {
@@ -334,10 +379,24 @@ export class DshBridge {
       if (closed) return;
       closed = true;
       ac.abort();
+      stateAc.abort();
       const current = this.follows.get(sessionId);
       if (current !== undefined && current.close === close) this.follows.delete(sessionId);
     };
     const iterable = this.controller.follow(request, ac.signal);
+    if (canObserveState) {
+      const observe = async () => {
+        try {
+          for await (const state of this.controller.observeState({ sessionId }, stateAc.signal)) {
+            if (closed) break;
+            emit('state', mapSessionState(state));
+          }
+        } catch (error) {
+          if (!closed && !stateAc.signal.aborted) this.log('warn', 'state observation ended', error);
+        }
+      };
+      void observe();
+    }
     const run = (async () => {
       try {
         for await (const frame of iterable) {
@@ -356,8 +415,8 @@ export class DshBridge {
           } else if (type === 'event') {
             const event = frame.event;
             emit('event', event);
-            if (event && event.type === 'turn/start') emit('state', { active: true, running: true, queue: null, pendingInput: [] });
-            else if (event && event.type === 'turn/end') emit('state', { active: true, running: false, queue: null, pendingInput: [] });
+            if (!canObserveState && event && event.type === 'turn/start') emit('state', mapSessionState({ active: true, running: true, queue: null, pendingInput: [] }));
+            else if (!canObserveState && event && event.type === 'turn/end') emit('state', mapSessionState({ active: true, running: false, queue: null, pendingInput: [] }));
           } else if (type === 'assistant-stream') {
             emit('assistant', frame.frame);
           } else {
@@ -368,6 +427,7 @@ export class DshBridge {
       } catch (error) {
         if (!closed) { closed = true; emit('error', { code: 'stream-unavailable', message: String((error && error.message) || error) }); }
       } finally {
+        stateAc.abort();
         const current = this.follows.get(sessionId);
         if (current !== undefined && current.close === close) this.follows.delete(sessionId);
       }
@@ -396,6 +456,24 @@ export class DshBridge {
   async cancel(sessionId) {
     const result = await this.controller.cancel({ sessionId });
     return result || { accepted: true };
+  }
+
+  async updateQueue(sessionId, itemId, action) {
+    if (typeof this.controller.updateQueue !== 'function') {
+      throw bridgeError('feature-unavailable', 'Queue actions are unavailable on this DSH version');
+    }
+    try {
+      const result = await this.controller.updateQueue({ sessionId, itemId, action });
+      return result || { accepted: true };
+    } catch (error) {
+      const code = String(error?.code ?? '');
+      const message = typeof error?.message === 'string' && error.message.length > 0 ? error.message : 'queue update failed';
+      if (code === 'session/queue-item-not-found') throw bridgeError('not-found', '排队消息已失效或已被处理');
+      if (code === 'session/steer-unavailable') throw bridgeError('session-unavailable', '当前回复已不能继续引导');
+      if (code === 'gateway/bad-request' || code === 'session/attachment-invalid') throw bridgeError('invalid-argument', message);
+      if (code === 'session/not-found' || /session[^\n]*(not found|not attached|not visible)/i.test(message)) throw bridgeError('session-not-found', message);
+      throw error;
+    }
   }
 
   async rename(sessionId, title) {

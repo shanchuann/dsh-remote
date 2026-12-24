@@ -72,6 +72,7 @@ export function pluginDataPathsIn(dir) {
     dir,
     devices: join(dir, "devices.json"),
     host: join(dir, "host.json"),
+    vpn: join(dir, "vpn.json"),
     pairingJson: join(dir, "pairing.json"),
     pairingTxt: join(dir, "pairing.txt"),
     pairingSvg: join(dir, "pairing.svg"),

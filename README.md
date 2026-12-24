@@ -43,9 +43,10 @@ DSH Remote 由 [Host 插件](plugin/)和 [Android App](app/)组成。插件运�
 
 - 按项目浏览主会话，在对话页查看子智能体；支持新建会话及模型切换。
 - 查看历史消息、流式回复、鲸鱼尾巴思考状态与用时、思考过程和工具结果；支持任务面板、文件改动与交付图片预览。
-- 发送文字和图片，或使用 Android 本地语音识别生成可编辑的文字草稿。运行中可选择排队发送或同步插入当前回复。
+- 发送文字和图片，或使用 Android 本地语音识别生成可编辑的文字草稿。运行中发送默认进入排队，输入框上方可逐条编辑或引导（steer）；有文字时停止按钮会变为发送。
 - 在手机顶部弹窗中批准或拒绝工具请求，停止正在生成的回复；断线后自动重连并重新订阅当前会话。
 - 使用六位配对码添加设备，每台设备独立认证，可在设置中撤销访问。
+- 内置 WireGuard 远程连接（Windows Host + Android）：Host 自动注册，手机在设置页点「连接 VPN」，首次允许 Android VPN 授权即可；每台设备动态生成独立密钥和私网地址，无需安装/导入 WireGuard 配置。
 
 会话和工作目录由电脑上的 DSH 管理，手机保存连接信息与设备凭据。电脑需要保持运行。
 
@@ -114,6 +115,7 @@ Host 插件使用 Node.js 内置模块和随包提供的 QR 编码器，无第�
 ```bash
 # Host 插件测试
 node plugin/test/run-all.mjs
+node --test vpn-server/test/*.test.mjs
 
 # App 依赖与检查
 npm --prefix app ci
@@ -128,8 +130,9 @@ npm --prefix app test
 
 ```text
 dsh-remote/
-├── plugin/       Host 插件、桌面设置页、安装脚本和测试
-├── app/          Android App、协议客户端及本地语音模块
+├── plugin/       Host 插件、桌面设置页、安装脚本和测试（含动态 WireGuard 客户端）
+├── vpn-server/   动态 WireGuard 控制面（peer 管理 API、systemd 示例与测试）
+├── app/          Android App、协议客户端、本地语音与内置 WireGuard 模块
 ├── docs/         架构、协议、构建、示例图片和验证记录
 ├── tools/        构建、资源处理及独立协议验证工具
 └── dist/         本地构建产物，公开安装包通过 Releases 分发
@@ -139,9 +142,9 @@ dsh-remote/
 
 插件默认监听 `0.0.0.0:8790`。配对码有效期为十分钟，成功配对后轮换，连续失败会锁定；设备 token 在 Host 侧仅保存 SHA-256 摘要，可逐台撤销。配对页面仅允许本机访问。
 
-局域网 HTTP 适用于可信网络，远程流量通过 Tailscale 加密传输。不要将 8790 端口直接映射到公网。插件在 DSH 进程内运行，安装来源应可信。
+局域网 HTTP 适用于可信网络，远程流量通过 Tailscale 或内置 WireGuard 加密传输。不要将 8790 端口直接映射到公网。插件在 DSH 进程内运行，安装来源应可信。内置 WireGuard 目前需要 Windows Host、已安装官方 WireGuard for Windows、Host 插件配置控制面地址；首次自动安装 Host 隧道会弹一次管理员 UAC。
 
-手机端尚未提供 `ask_user_question` 回答面板、会话搜索与重命名/归档、推送通知、完整文件编辑与 Git 操作；队列的逐条编辑/删除/提前插话也尚未接入。自动化配置和插件管理仍在桌面端完成。完整对照见[移动端与 PC DSH 功能对照](docs/mobile-parity.md)，电脑实时窗口见[方案规划](docs/realtime-window-plan.md)。
+手机端尚未提供 `ask_user_question` 回答面板、会话搜索与重命名/归档、推送通知、完整文件编辑与 Git 操作；队列的删除操作目前只有协议接口、暂无 UI。自动化配置和插件管理仍在桌面端完成。完整对照见[移动端与 PC DSH 功能对照](docs/mobile-parity.md)，电脑实时窗口见[方案规划](docs/realtime-window-plan.md)。
 
 ## 文档
 

@@ -14,6 +14,7 @@ export { MessageList } from "./message-list";
 export type { MessageListProps } from "./message-list";
 export { ModelPicker } from "./model-picker";
 export type { ModelPickerProps } from "./model-picker";
+export { QueueDock } from "./queue-dock";
 export { ReasoningBlock } from "./reasoning-block";
 export { TodoBlock } from "./todo-block";
 export { ToolCallCard } from "./tool-call-card";

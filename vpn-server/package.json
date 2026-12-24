@@ -1,0 +1,14 @@
+{
+  "name": "dsh-remote-wg-control",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted WireGuard peer control API for DSH Remote",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

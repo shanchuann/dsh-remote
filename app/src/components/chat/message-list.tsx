@@ -11,7 +11,6 @@ import { TodoBlock } from "./todo-block";
 import { ToolCallCard } from "./tool-call-card";
 import { TurnDivider } from "./turn-divider";
 import { UserMessageRow } from "./user-message-row";
-import { RunningWhaleStatus } from "../loading-states/running-whale-status";
 import { ToolChips } from "./beautiful/tool-chips";
 import { groupToolRuns, type DisplayItem } from "./beautiful/transcript-groups";
 
@@ -19,9 +18,6 @@ export type MessageListProps = {
   topInset?: number;
   bottomInset?: number;
   items: readonly TranscriptItem[];
-  running: boolean;
-  /** True while assistant text is arriving, which replaces the typing dots. */
-  streaming: boolean;
   /** Turn separators are an opt-in reading aid. */
   showTurns?: boolean;
   /** True while the host says earlier history exists (protocol 3.6). */
@@ -134,8 +130,6 @@ export function MessageList({
   topInset = 0,
   bottomInset = 0,
   items,
-  running,
-  streaming,
   showTurns = false,
   hasMore = false,
   loadingOlder = false,
@@ -149,7 +143,7 @@ export function MessageList({
       items.filter((item) => {
         if (item.kind === "turn") return showTurns;
         if (item.kind === "todo") return false; // The current task board stays above the composer.
-        // Undecided approvals are answered in the blocking sheet above the composer.
+        // Undecided approvals are answered in the top approval popup.
         if (item.kind === "approval") return item.approval.outcome !== undefined;
         return true;
       }),
@@ -168,8 +162,6 @@ export function MessageList({
     list.current?.scrollToOffset({ offset: 0, animated });
   }, [onFollowChange]);
   useImperativeHandle(ref, () => ({ scrollToEnd: jumpToLatest }), [jumpToLatest]);
-  const last = visible[visible.length - 1];
-  const typing = running && !streaming && !(last?.kind === "assistant" && last.streaming);
   const renderItem = useCallback(
     ({ item }: { item: DisplayItem }) => <TranscriptRow item={item} onRetryPending={onRetryPending} />,
     [onRetryPending],
@@ -218,11 +210,6 @@ export function MessageList({
               {loadingOlder ? "正在加载…" : "加载更早的消息"}
             </Text>
           </Pressable>
-        </View>
-      ) : undefined}
-      ListHeaderComponent={typing ? (
-        <View className="px-4 py-2">
-          <RunningWhaleStatus />
         </View>
       ) : undefined}
     />

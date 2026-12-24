@@ -1,0 +1,13 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'dev.dsh.wireguard'
+version = '1.0.0'
+android {
+  namespace 'dev.dsh.wireguard'
+  defaultConfig { minSdkVersion 24; consumerProguardFiles 'consumer-rules.pro' }
+}
+dependencies {
+  implementation 'com.wireguard.android:tunnel:1.0.20260102'
+}

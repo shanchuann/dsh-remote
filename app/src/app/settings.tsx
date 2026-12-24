@@ -13,6 +13,7 @@ import { Button } from '../components/button';
 import { AppButton } from '../components/common/app-button';
 import { ConnectionBadge } from '../components/common/connection-badge';
 import { ErrorBanner } from '../components/common/error-banner';
+import { WireGuardSettings } from '../components/common/wireguard-settings';
 import { PowerIcon, RefreshIcon, ScanIcon, TrashIcon } from '../components/common/icons';
 import { ScreenFrame, ScreenTitle, SectionCard } from '../components/common/screen';
 import { appVersion } from '../lib/config';
@@ -20,6 +21,7 @@ import { describeError } from '../lib/errors';
 import { formatPlatform, formatRelativeTime } from '../lib/format';
 import { displayBaseUrl } from '../lib/pairing';
 import { useRemoteStore } from '../lib/store';
+import { clearWireGuardProfile, disconnectEmbeddedWireGuard } from '../lib/wireguard';
 import { PROTOCOL_VERSION, type Device } from '../lib/types';
 
 function InfoRow({ label, value }: { label: string; value: string }) {
@@ -70,6 +72,9 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: () => {
           void (async () => {
+            const hostId = useRemoteStore.getState().host?.hostId;
+            await disconnectEmbeddedWireGuard().catch(() => undefined);
+            if (hostId) await clearWireGuardProfile(hostId).catch(() => undefined);
             await actions.disconnect();
             router.replace('/');
           })();
@@ -85,6 +90,9 @@ export default function SettingsScreen() {
         text: '重新配对',
         onPress: () => {
           void (async () => {
+            const hostId = useRemoteStore.getState().host?.hostId;
+            await disconnectEmbeddedWireGuard().catch(() => undefined);
+            if (hostId) await clearWireGuardProfile(hostId).catch(() => undefined);
             await actions.disconnect();
             router.replace('/');
           })();
@@ -186,6 +194,7 @@ export default function SettingsScreen() {
           </Button>
         </View>
 
+        <WireGuardSettings />
         <VoiceSettings />
         <SectionCard title="Host">
           <InfoRow label="名称" value={host?.name ?? '—'} />
@@ -277,7 +286,7 @@ export default function SettingsScreen() {
         <SectionCard title="关于">
           <InfoRow label="App" value={'DSH Remote ' + appVersion()} />
           <InfoRow label="协议" value={'DSH Remote 移动协议 v' + PROTOCOL_VERSION} />
-          <InfoRow label="连接方式" value="局域网 / Tailscale · HTTP + SSE" />
+          <InfoRow label="连接方式" value="局域网 / Tailscale / 内置 WireGuard · HTTP + SSE" />
           <View className="mt-2 flex-row items-center gap-2">
             <PowerIcon size={14} color={typeof mutedColor === 'string' ? mutedColor : undefined} />
             <Text className="text-[11px] text-muted">

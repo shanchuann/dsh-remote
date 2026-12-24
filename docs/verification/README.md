@@ -4,6 +4,8 @@
 
 | 记录 | 范围 |
 |---|---|
+| [动态 WireGuard 内置隧道](wireguard-dynamic-2026-12-24.md) | 控制面 peer API、Host 自动注册/隧道、Android 内置 WireGuard、测试与构建结果 |
+| [队列 Dock 与固定运行状态](queue-dock-2026-12-24.md) | Queue Dock 编辑/引导、固定鲸鱼状态、发送/停止切换 |
 | [Android 0.1.25 发布验证](release-0.1.25-2026-12-24.md) | 0.1.25 APK、0.1.18→0.1.19 Host、APK/模拟器检查 |
 | [移动端交互与性能整改](mobile-polish-2026-12-24.md) | 模糊渐变、鲸鱼思考动画、queue/steer、顶部 beUI 审批、键盘收尾、性能与对照文档 |
 | [DSH 0.3 模型目录兼容](dsh-0.3-model-catalog-2026-12-15.md) | 修复 `modelCatalog` 接口迁移导致的 Host 内部错误；单元测试与隔离真实宿主验证 |

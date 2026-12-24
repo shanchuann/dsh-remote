@@ -13,12 +13,14 @@ App 使用 Expo SDK 58、React Native 0.88、TypeScript 和 Expo Router。界面
 | `src/lib/types.ts` | HTTP 响应、SSE 载荷和功能能力声明 |
 | `src/lib/transcript.ts` | 将会话事件与流式片段转换为界面渲染项 |
 | `src/lib/voice.ts` | 本地语音模型状态、识别流程和语言选择 |
-| `src/lib/send-mode.ts` | 运行中的 queue / steer 发送偏好与持久化 |
+| `src/lib/wireguard.ts` | 内置 Android WireGuard 隧道状态、设备密钥 SecureStore、私网配置与恢复 |
+| `src/lib/wireguard-config.ts` | 纯函数：校验 Host 下发的 WireGuard peer 配置、生成 wg-quick 文本和私网 Host URL |
 | `src/lib/running-status.ts` | 鲸鱼思考状态的文案与整秒用时格式 |
 | `src/components/chat/` | 消息、工具结果、任务面板、文件预览、输入与模型选择 |
 | `src/components/morphing-modal/` | 从 beUI Native 引入的 MorphingModal，增加顶部锚点用于审批弹窗 |
 | `src/components/common/` | 图标、连接状态及通用界面组件 |
 | `modules/dsh-voice/` | Android 本地语音与原生交互模块 |
+| `modules/dsh-wireguard/` | 内置 Android `VpnService` + 官方 WireGuard tunnel：密钥生成、系统授权、连接/断开和状态事件 |
 
 ## 数据流
 
@@ -42,6 +44,14 @@ App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地�
 
 认证失效时应进入重新配对流程。切换 Host 或会话后，旧订阅和迟到的响应不能覆盖当前页面状态。
 
+### 内置 WireGuard 动态连接
+
+1. Host 插件配置 `vpnControlUrl`（以及可选的 `vpnEnrollToken`）后，自动向控制面注册 Host 公钥并取得独立 `/28` 和 Host peer；Windows 上首次通过一次 UAC 自动安装 `WireGuardTunnel$dshwg` 服务，旧版按需手动配置的隧道不受影响。
+2. 手机在设置页点「连接 VPN」：原生模块在设备内生成 X25519 密钥对，私钥存入 SecureStore；`POST /v1/vpn/peers` 只上传公钥，Host 调用控制面为该 `deviceId` 分配独立 `/32`。
+3. JS 用 Host 返回的 endpoint、服务器公钥、allowedIps 和本机私钥生成 wg-quick 文本，调用内置模块；首次由 Android 系统弹出一次 `VpnService` 授权。连接成功后客户端切到 `http://<hostAddress>:<原端口>`（原本局域网/Tailscale 地址保存为备用）。
+4. App 冷启动恢复连接前会尝试恢复已保存的 VPN（系统授权仍在时无需再次弹窗）。断开/重新配对会断开内置隧道并清理该 Host 的密钥与配置。
+5. `capabilities.wireguard` 只表示 Host 已配置动态 WireGuard；旧 Host、非 Android 构建或非 Windows Host 不显示可用连接按钮。
+
 ## 会话与事件
 
 打开会话后，Host 发送快照及后续事件：
@@ -57,7 +67,7 @@ App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地�
 
 对话输入支持文字、图片和语音转文字。语音模型由用户在设置中下载并校验，通过 sherpa-onnx 在 Android 本地运行，识别结果先写入草稿，由用户确认后发送。语音模型区域始终只有一个主操作按钮（下载模型 / 取消下载 / 删除模型）；首次下载用 beUI 弹窗确认模型、量化、语言、来源、大小与校验说明，完成后才可删除。
 
-运行中的输入可选择「排队」（当前轮结束后发送）或「同步插入」（插入当前轮）；选择持久化在本地，协议仍通过 `POST /v1/sessions/:id/prompt` 的 `mode` 传递。Host 接受后乐观气泡显示已排队 / 已同步插入，直到正式回声替换。
+运行中发送默认 `mode: "queue"`。Host 通过 `observeState` 实时下发 `session.state.queue`（`queued` / `steering`）；输入框上方 Queue Dock 显示排队行，右侧有「编辑」「引导」按钮——编辑仅允许纯文本队列项，引导调用 queue steer 把该条插入当前轮。收到与 prompt 相同 `requestId` 的队列项后，乐观气泡交给 Queue Dock，避免重复。运行中有草稿时右下角由停止变为发送，清空后恢复停止。模型运行状态固定在 Queue Dock 之上、随队列高度上移。
 
 键盘出现时，输入区保持在键盘上方。输入区始终预留底部安全区，KeyboardAvoider 从键盘高度中扣除同一安全区，键盘收起时一步下降到最终位置，不再先落到底部再因安全区跳回。任务面板高度随任务内容自适应，不使用内部滚动；输入时可收起为摘要，键盘关闭后恢复。输入菜单的位置依赖输入区完成布局后的实际边界，相关记录见[菜单定位验证](verification/menu-anchor-2026-11-13.md)。
 
@@ -67,7 +77,7 @@ App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地�
 
 主页/对话滚动区的上下边缘使用 `BlurFadeEdge`（MaskedView 遮罩的真实模糊 + 页面色渐变），避免硬边裁切。模型运行状态使用 DSH Desktop 同款鲸鱼尾巴序列帧（60 帧、50ms，由 `running-whale@2x.png` 压成 alpha sprite sheet，在 Reanimated UI 线程位移），配「深度求索中，用时 N秒 ···」与整秒计时；工具执行仍保留九个点，用于区分「模型在工作」与「工具在运行」。计时与鲸鱼状态为 memo 叶子组件，秒级更新不触发消息列表重算。
 
-`MessageList` 的 `renderItem` / `keyExtractor` 已稳定引用，`Composer`、`ChatHeader`、`TaskPanel` 使用 `memo`，会话页回调用 `useCallback` 固定，流式 token 到达时不重复渲染输入框、头部与任务面板。审批待确认时，`ApprovalSheet` 以 BeUI `MorphingModal` 顶部弹出，直接「拒绝 / 允许一次」；当前协议只支持一次性决定，未虚报 PC 的持久化授权。
+`QueueDock` 在 App 侧通过 `normalizeQueue` 过滤 `context` 注入并对齐 `requestId`；`MessageList` 的 `renderItem` / `keyExtractor` 已稳定引用，`Composer`、`ChatHeader`、`TaskPanel` 使用 `memo`，会话页回调用 `useCallback` 固定，流式 token 到达时不重复渲染输入框、头部与任务面板。审批待确认时，`ApprovalSheet` 以 BeUI `MorphingModal` 顶部弹出，直接「拒绝 / 允许一次」；当前协议只支持一次性决定，未虚报 PC 的持久化授权。
 
 模型选择、工具审批和会话操作由 store 调用客户端完成。功能是否可用应参考 Host 的能力声明，不能仅依据 App 版本判断。
 

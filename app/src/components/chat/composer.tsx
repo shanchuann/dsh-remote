@@ -1,18 +1,15 @@
 import { memo, type ComponentRef, type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, AppState, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { BlurView } from "expo-blur";
-import { useResolveClassNames, useUniwind } from "uniwind";
+import { useUniwind } from "uniwind";
 import * as ImagePicker from "expo-image-picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { router } from "expo-router";
 import { cancelVoice, refreshVoice, startVoice, stopVoice, useVoice, voicePermissionPending } from "../../lib/voice";
 import { PromptInput } from "../prompt-input";
-import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../menu";
-import { ChevronDownGlyph } from "../../primitives/agent-icons";
 import { ImageIcon } from "../common/icons";
 import type { PromptImage } from "../../lib/types";
-import type { SendMode } from "../../lib/send-mode";
 
 export type ComposerProps = {
   blurTarget: RefObject<ComponentRef<typeof View> | null>;
@@ -23,9 +20,6 @@ export type ComposerProps = {
   running: boolean;
   disabled?: boolean;
   placeholder?: string;
-  /** Delivery mode used while the current turn is still running. */
-  sendMode?: SendMode;
-  onSendModeChange?: (mode: SendMode) => void;
 };
 
 const MAX_IMAGES = 4;
@@ -49,12 +43,9 @@ export const Composer = memo(function Composer({
   running,
   disabled = false,
   placeholder = "给 DSH 发消息…",
-  sendMode = "queue",
-  onSendModeChange,
 }: ComposerProps) {
   const insets = useSafeAreaInsets();
   const { theme } = useUniwind();
-  const { color: muted } = useResolveClassNames("text-muted");
   const voice = useVoice();
   const valueRef = useRef(value);
   const voiceTicket = useRef(0);
@@ -155,28 +146,6 @@ export const Composer = memo(function Composer({
       // inset from its keyboard padding, so closing descends once to this spot.
       style={{ paddingBottom: insets.bottom + 12 }}
     >
-      {running && !disabled ? (
-        <View className="mb-2 flex-row items-center justify-end gap-2">
-          <Text className="text-[11px] text-muted">{sendMode === "steer" ? "发送将同步插入当前回复" : "发送将排队到下一条"}</Text>
-          <Menu>
-            <MenuTrigger
-              accessibilityLabel={"运行中发送方式：" + (sendMode === "steer" ? "同步插入" : "排队")}
-              disabled={disabled}
-              className="min-h-8 flex-row items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 active:bg-background"
-            >
-              <Text className="text-xs font-medium text-foreground">{sendMode === "steer" ? "同步插入" : "排队"}</Text>
-              <ChevronDownGlyph size={10} color={muted} />
-            </MenuTrigger>
-            <MenuContent align="end">
-              <MenuLabel>运行中发送方式</MenuLabel>
-              <MenuRadioGroup value={sendMode} onValueChange={(value) => onSendModeChange?.(value === "steer" ? "steer" : "queue")}>
-                <MenuRadioItem value="queue" description="当前回复结束后自动发送">排队</MenuRadioItem>
-                <MenuRadioItem value="steer" description="立即插入正在进行的回复">同步插入</MenuRadioItem>
-              </MenuRadioGroup>
-            </MenuContent>
-          </Menu>
-        </View>
-      ) : null}
       {recording || recognizing ? <View className="mb-2 flex-row items-center gap-2 rounded-2xl border border-primary/30 bg-primary/5 px-3 py-2">
         <View className="flex-1"><Text className="text-sm text-foreground">{recognizing ? '正在本地识别…' : '正在聆听 ' + (voice.seconds ?? 0) + ' 秒'}</Text><Text className="mt-1 text-xs text-muted">{recognizing ? '结果将填入输入框' : '最多 90 秒，完成后可编辑'}</Text></View>
         <Pressable accessibilityRole="button" onPress={() => { voiceTicket.current++; cancelVoice(); }} className="min-h-12 justify-center px-2"><Text className="text-muted">取消</Text></Pressable>
@@ -186,7 +155,7 @@ export const Composer = memo(function Composer({
         value={value}
         onValueChange={handleChange}
         onSubmit={(text) => send(text)}
-        loading={running}
+        loading={running && !(value.trim().length > 0 || images.length > 0)}
         onStop={onStop}
         disabled={disabled || recording || recognizing}
         onVoice={voice.supported ? () => void beginVoice() : undefined}

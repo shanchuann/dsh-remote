@@ -22,6 +22,7 @@ import { defaultDeviceName, loadConnectionMeta } from '../lib/config';
 import { describeError } from '../lib/errors';
 import { isValidPairingCode, parsePairingUri, tryNormalizeBaseUrl } from '../lib/pairing';
 import { useRemoteStore } from '../lib/store';
+import { restoreEmbeddedWireGuard } from '../lib/wireguard';
 
 function BrandMark({ size = 64 }: { size?: number }) {
   return (
@@ -88,6 +89,10 @@ export default function ConnectScreen() {
         setBaseUrl((current) => current || meta.baseUrl);
         setDeviceName(meta.deviceName);
       }
+      if (!isCurrent()) return;
+      // A saved WireGuard tunnel is brought up before probing URLs so a phone that
+      // normally reaches its Host through the private mesh restores while away from home.
+      if (meta?.hostId) await restoreEmbeddedWireGuard(meta.hostId).catch(() => null);
       if (!isCurrent()) return;
       try {
         const request = useRemoteStore.getState().actions.restore();

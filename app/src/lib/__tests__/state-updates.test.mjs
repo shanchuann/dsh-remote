@@ -14,6 +14,7 @@ import {
   mergeApproval,
   modelFromEvent,
   modelFromProjections,
+  normalizeQueue,
   removeApproval,
   removeConfirmedPending,
   removeSessionRow,
@@ -259,4 +260,19 @@ test('reads title/model/running hints from session events', () => {
   assert.equal(runningFromEvent(ev('turn/start', 6, { turn: 1 })), true);
   assert.equal(runningFromEvent(ev('turn/end', 7, { turn: 1 })), false);
   assert.equal(runningFromEvent(ev('assistant/message', 8, {})), undefined);
+});
+
+test('queue normalization keeps queued and steering rows and hides context injections', () => {
+  const rows = normalizeQueue([
+    { id: 'a', placement: 'queued', requestId: 'r1', text: 'later', imageCount: 1 },
+    { id: 'b', placement: 'steering', text: 'now' },
+    { id: 'c', placement: 'context', text: 'hidden' },
+    { id: 'a', placement: 'queued', text: 'duplicate' },
+    { placement: 'queued', text: 'no id' },
+  ]);
+  assert.deepEqual(rows, [
+    { id: 'a', placement: 'queued', text: 'later', requestId: 'r1', imageCount: 1 },
+    { id: 'b', placement: 'steering', text: 'now' },
+  ]);
+  assert.deepEqual(normalizeQueue(null), []);
 });

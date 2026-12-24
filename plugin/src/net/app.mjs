@@ -4,7 +4,7 @@
  * with a FakeBridge and an ephemeral port.
  */
 import { hostname } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { DeviceStore } from "../auth/devices.mjs";
 import { PairingManager } from "../auth/pairing.mjs";
 import { createPairingCode } from "../auth/tokens.mjs";
@@ -20,6 +20,9 @@ import {
 } from "../state/config.mjs";
 import { loadHostState } from "../state/host.mjs";
 import { PLUGIN_ROOT, pluginDataPaths, pluginDataPathsIn, resolveDshHome } from "../state/paths.mjs";
+import { HostTunnel } from "../vpn/host-tunnel.mjs";
+import { WireGuardVpnManager } from "../vpn/manager.mjs";
+import { resolveVpnControlSettings } from "../vpn/settings.mjs";
 import { createRemoteServer } from "./server.mjs";
 import { RemoteService } from "./service.mjs";
 import { EventHub } from "./sse.mjs";
@@ -79,6 +82,24 @@ export async function createRemoteRuntime(options) {
     logger,
     ...(Number.isFinite(settings.pingIntervalMs) ? { pingIntervalMs: settings.pingIntervalMs } : {})
   });
+  const vpnControl = settings.vpnManager ? null : await resolveVpnControlSettings({
+    configUrl: config.vpnControlUrl,
+    configToken: config.vpnEnrollToken,
+    filePath: join(paths.dir, "vpn-control.json"),
+    logger
+  });
+  /** @type {WireGuardVpnManager|null} */
+  const vpn = settings.vpnManager ?? (vpnControl?.controlUrl
+    ? new WireGuardVpnManager({
+        stateFile: paths.vpn,
+        controlUrl: vpnControl.controlUrl,
+        enrollToken: vpnControl.enrollToken,
+        hostName: hostState.name,
+        localPort: config.port,
+        tunnel: new HostTunnel({ dataDir: paths.dir, logger }),
+        logger
+      })
+    : null);
   const service = new RemoteService({
     config,
     devices,
@@ -88,7 +109,8 @@ export async function createRemoteRuntime(options) {
     pluginVersion,
     protocolVersion: PROTOCOL_VERSION,
     now,
-    logger
+    logger,
+    vpn
   });
 
   /** Display name: the bridge knows the desktop host name; fall back to ours. */
@@ -183,6 +205,7 @@ export async function createRemoteRuntime(options) {
     pairing,
     hub,
     service,
+    vpn,
     http,
     pluginVersion,
     protocolVersion: PROTOCOL_VERSION,
@@ -241,6 +264,9 @@ export async function createRemoteRuntime(options) {
         throw error;
       }
       state.listening = true;
+      if (vpn !== null) {
+        void vpn.initialize().catch((error) => logger.warn("dsh remote: WireGuard VPN initialization failed: " + (error?.message ?? error)));
+      }
       if (address !== null && typeof address === "object") {
         state.port = typeof address.port === "number" ? address.port : config.port;
         state.bindAddress = address.address ?? config.host;
@@ -312,6 +338,7 @@ export async function createRemoteRuntime(options) {
       state.listening = false;
       await state.refreshChain;
       await service.dispose().catch((error) => logger.warn("dsh remote: disposing subscriptions failed: " + error.message));
+      await vpn?.dispose?.().catch((error) => logger.warn("dsh remote: disposing WireGuard manager failed: " + error.message));
       hub.stop();
       await devices.flush().catch((error) => logger.warn("dsh remote: flushing devices failed: " + error.message));
       await http.close().catch((error) => logger.warn("dsh remote: closing listener failed: " + error.message));

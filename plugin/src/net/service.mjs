@@ -25,7 +25,9 @@ const DEFAULT_CAPABILITIES = Object.freeze({
   models: true,
   problemQuestions: false,
   attachments: false,
-  images: true
+  wireguard: false,
+  images: true,
+  queueActions: false
 });
 
 function isRecord(value) {
@@ -181,6 +183,8 @@ export class RemoteService {
     this.messageOperations = new Map();
     /** @type {Map<string, {running:boolean, active:boolean}>} last known session status */
     this.sessionStates = new Map();
+    /** @type {import("../vpn/manager.mjs").WireGuardVpnManager|null} */
+    this.vpn = options.vpn ?? null;
   }
 
   /** @param {object} bridge */
@@ -203,7 +207,7 @@ export class RemoteService {
       platform: asString(isRecord(raw) ? raw.platform : undefined) ?? process.platform,
       dshVersion: asString(isRecord(raw) ? raw.dshVersion : undefined) ?? "unknown",
       defaultCwd: asString(isRecord(raw) ? raw.defaultCwd : undefined) ?? process.cwd(),
-      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities }
+      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, wireguard: this.vpn?.configured === true }
     };
   }
 
@@ -469,6 +473,40 @@ export class RemoteService {
     return entry.promise;
   }
 
+  /** POST /v1/sessions/:id/queue/:itemId — edit or steer one still-pending queued prompt. */
+  async updateQueue(sessionId, itemId, body) {
+    if (!isRecord(body)) throw apiError('invalid-argument', 'request body must be an object');
+    const actionName = requireString(body.action, 'action', 32);
+    const action = actionName === 'edit'
+      ? (() => {
+          if (typeof body.text !== 'string' || body.text.trim().length === 0) {
+            throw apiError('invalid-argument', 'text must be a non-empty string');
+          }
+          return { kind: 'edit', content: [{ type: 'text', text: body.text }] };
+        })()
+      : actionName === 'steer'
+        ? { kind: 'steer' }
+        : actionName === 'remove'
+          ? { kind: 'remove' }
+          : null;
+    if (action === null) throw apiError('invalid-argument', 'action must be edit, steer or remove');
+    const result = await this.#call(() => this.bridge.updateQueue(sessionId, itemId, action), 'update queue');
+    return { accepted: result?.accepted !== false };
+  }
+
+  /** POST /v1/vpn/peers — register this authenticated device's public WireGuard key with the VPN control service. */
+  async registerVpnPeer(device, body) {
+    if (this.vpn === null || this.vpn.configured !== true) throw apiError("feature-unavailable", "Host 尚未配置 WireGuard 远程服务");
+    const publicKey = requireString(body?.publicKey, "publicKey", 128);
+    const name = typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 80) : device?.name;
+    try {
+      return await this.vpn.registerDevice({ deviceId: device.deviceId, publicKey, ...(typeof name === "string" ? { name } : {}) });
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw apiError("feature-unavailable", error?.message ?? "WireGuard 配置失败");
+    }
+  }
+
   async cancel(sessionId) {
     const id = requireString(sessionId, "sessionId", 200);
     const result = await this.#call(() => this.bridge.cancel(id), "cancel session");
@@ -540,6 +578,9 @@ export class RemoteService {
     if (typeof deviceId !== "string" || deviceId.length === 0) throw apiError("invalid-argument", "deviceId is required");
     const removed = await this.devices.revoke(deviceId);
     if (removed) {
+      if (typeof this.vpn?.revokeDevice === "function") {
+        await this.vpn.revokeDevice(deviceId).catch((error) => this.logger?.warn?.("dsh-remote: revoking WireGuard device failed: " + error.message));
+      }
       await this.closeDeviceSubscriptions(deviceId, "device-removed");
       this.hub.closeDevice(deviceId, { event: "error", data: { code: "unauthorized", message: "device revoked" }, reason: "revoked" });
     }

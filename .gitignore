@@ -50,4 +50,5 @@ tools/bin/
 # Reproducible native speech dependency and isolated recognition fixtures
 app/modules/dsh-voice/android/maven/
 app/modules/dsh-voice/android/build/
+app/modules/dsh-wireguard/android/build/
 app/modules/dsh-voice/android/src/androidTest/assets/

@@ -100,7 +100,7 @@ SSE 与图片/附件下载额外允许 `?token=<token>`（EventSource 无法自�
 {
   "hostId": "...", "name": "DESKTOP", "platform": "win32", "dshVersion": "0.2.2-rc.1", "pluginVersion": "0.1.0",
   "protocol": 1,
-  "capabilities": { "assistantStream": true, "approvals": true, "models": true, "problemQuestions": false, "attachments": false, "images": true },
+  "capabilities": { "assistantStream": true, "approvals": true, "models": true, "problemQuestions": false, "attachments": false, "images": true, "wireguard": false },
   "defaultCwd": "D:\\Code\\demo",
   "devices": [ { "deviceId": "...", "name": "Pixel 9", "platform": "android", "createdAt": 1763000000000, "lastSeenAt": 1763000000000, "current": true } ]
 }
@@ -210,6 +210,46 @@ SSE 与图片/附件下载额外允许 `?token=<token>`（EventSource 无法自�
 
 图片（可选，需 `capabilities.images`）：`{ "type": "image", "mediaType": "image/jpeg", "data": "<base64>", "name": "photo.jpg" }`（≤ 5 MB/张，最多 4 张）。
 
+#### 等待队列（可选能力 `capabilities.queueActions`）
+
+DSH 0.3 的 `session.state.queue` 会实时下发队列（Host 用 `observeState` 观察 inbox splice）。App 在输入框上方显示 Queue Dock；运行中发送默认 `mode: "queue"`。
+
+`queue` 条目：`{ "id": "msg_...", "placement": "queued" | "steering", "requestId": "uuid?", "text": "...", "imageCount": 1, "fileCount": 0 }`。`placement: "context"` 的注入项不下发。`requestId` 与 App 发送 prompt 时的 `requestId` 相同，用于把乐观气泡交给队列行、避免重复显示。
+
+- `POST /v1/sessions/:id/queue/:itemId`
+  - 编辑：`{ "action": "edit", "text": "新内容" }`（仅文本；带图片/文件的队列项不可编辑）
+  - 引导（steer 到当前轮）：`{ "action": "steer" }`
+  - 删除：`{ "action": "remove" }`
+  - → `{ "accepted": true }`；已处理/过期 → `404 not-found`，当前轮不再接受引导 → `409 session-unavailable`。
+
+`session.state`（SSE `session.state` 与 `GET /v1/sessions/:id` 的 `state`）：`{ active, running, queue: QueueItem[] | null, pendingInput }`。
+
+#### 内置 WireGuard 动态配置（可选能力 `capabilities.wireguard`，新版插件与 Android App）
+
+Host 配置了 `vpnControlUrl` 后向控制面注册自己，得到独立私网和 Host peer；每台手机仍在**本机**生成 Curve25519 密钥对，只把公钥交给 Host。Host 通过控制面为手机分配独立 `/32` 地址并下发以下连接参数，手机内置 WireGuard 直接使用，无需安装或导入其他 App 的配置。
+
+`POST /v1/vpn/peers`（需要手机设备 token）
+
+```json
+{ "publicKey": "<base64 WireGuard public key>", "name": "Pixel 9" }
+```
+
+→ `200`：
+
+```json
+{
+  "endpoint": "203.0.113.5:51820",
+  "serverPublicKey": "<base64>",
+  "address": "10.67.0.19", "prefixLength": 32,
+  "allowedIps": ["10.67.0.16/28"], "subnet": "10.67.0.16/28",
+  "hostAddress": "10.67.0.18", "mtu": 1420
+}
+```
+
+手机用本地私钥、`address/prefixLength`、`endpoint`、`serverPublicKey` 和 `allowedIps` 组装 wg-quick 风格配置；`AllowedIPs` 只含自己的 `/28`，是 split tunnel，不接管普通上网流量。连接后 Host 可通过 `http://<hostAddress>:<Host 端口>`（默认 8790）访问。
+
+同一 `deviceId`+公钥重试幂等；改变公钥返回 409；设备被 `DELETE /v1/devices/:id` 撤销时 Host 同时调用控制面移除 WireGuard peer。控制 API 返回错误时本接口以 `503 feature-unavailable` 返回说明。Host 未启用时能力位为 `false`，旧 Host 不受影响。
+
 ### 3.9 取消 / 重命名 / 选模型
 
 消息操作扩展（插件 0.1.15+）：
@@ -273,7 +313,7 @@ data: {"subscriptionId":"sub_...","sessionId":"...","event":{...}}
 | `session.snapshot` | `{ subscriptionId, sessionId, header, records, hasMore, cursor, projections }` |
 | `session.event` | `{ subscriptionId, sessionId, event: SessionEvent }` |
 | `session.assistant` | `{ subscriptionId, sessionId, frame: AssistantStreamFrame }` |
-| `session.state` | `{ subscriptionId, sessionId, state: { active, running, queue, pendingInput } }` |
+| `session.state` | `{ subscriptionId, sessionId, state: { active, running, queue, pendingInput } }`；queue 项结构见 §3.8 |
 | `session.other` | 前向未知的 follow 帧，`{ subscriptionId, sessionId, frame }`，App 可忽略 |
 | `subscription.closed` | `{ subscriptionId, sessionId, reason }` |
 | `session.added` | `{ row: SessionRow }` |
@@ -312,10 +352,11 @@ App 渲染以下子集，其他类型忽略（可折叠显示）：
 1. **连接**：启动时若保存了 token，依次对保存的主地址与备用地址执行 `GET /v1/health` + `GET /v1/host` 校验，仅在网络错误或超时时尝试下一个地址；任一路由成功即恢复并记住可用地址，全部失败进入配对失败页。恢复中可取消并返回连接页，迟到的响应不得覆盖取消后的状态。
 2. **重连**：SSE 断开按指数退避（1s/2s/4s… 最大 30s）重连，成功后对当前打开的会话重新 `open`，UI 显示“重连中”状态。
 3. **前台/后台**：App 进入后台时保留 SSE 连接；若系统挂起，回到前台必须重新校验并恢复订阅。
-4. **乐观消息**：发送后立即显示用户气泡（`pending` 状态），收到 `user/message`（同 `requestId` 或文本匹配）后转正；失败显示重试。
+4. **乐观消息**：发送后立即显示用户气泡（`pending` 状态），收到 `user/message`（同 `requestId` 或文本匹配）后转正；失败显示重试。运行中发送默认 `queue`；`session.state.queue` 出现同一 `requestId` 后由 Queue Dock 接管该行，不再重复显示乐观气泡。
 5. **审批**：收到 `approval.request` 时用 beUI `MorphingModal` 在屏幕顶部弹出（「等待审批」、工具与理由、拒绝 / 允许一次），回答后立即关闭并显示结果；底部输入区不被审批卡替换。
-6. **停止**：`running` 时输入框发送按钮变停止按钮，点击调用 cancel。
-7. **安全**：token 存 `expo-secure-store`；明文 HTTP 仅限局域网；设置页显示当前 Host 并支持“断开/重新配对”。
+6. **停止 / 队列**：`running` 且输入框为空时右下角是停止按钮；有文字/附件时变成发送按钮，点击按 `queue` 发送，清空后恢复停止。模型运行状态（鲸鱼尾巴 + 用时）固定在输入框上方（队列 Dock 之上）；排队行右侧提供「编辑」「引导」按钮，编辑只含文本的队列项，引导立即 `steer` 到当前轮。
+7. **内置 WireGuard**：Host 支持且 App 内置隧道时，设置页可「连接 VPN」。首次调用 Android `VpnService` 授权，私钥存手机 SecureStore，只上传公钥；连接后客户端切到 `http://<hostAddress>:<原端口>`，断开时尝试回到原地址。无此能力/旧插件或非 Android 安装包不显示可用入口。
+8. **安全**：token 存 `expo-secure-store`；明文 HTTP 仅限局域网；设置页显示当前 Host 并支持“断开/重新配对”。
 
 ## 7. 版本与兼容
 

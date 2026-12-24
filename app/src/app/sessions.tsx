@@ -9,7 +9,6 @@ import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { BlurTargetView } from 'expo-blur';
 import { useResolveClassNames } from 'uniwind';
 
-import { Button } from '../components/button';
 import { AppButton } from '../components/common/app-button';
 import { BlurFadeEdge } from '../components/common/blur-fade-edge';
 import { ConnectionBadge } from '../components/common/connection-badge';
@@ -86,24 +85,19 @@ export default function SessionsScreen() {
         title="项目"
         subtitle={projects.length > 0 ? projects.length + ' 个项目，' + mainSessionCount + ' 个对话' : '展开项目，继续对话'}
         right={
-          <Button
-            size="icon"
-            variant="ghost"
-            icon={({ color }) => <SettingsIcon size={24} color={color} />}
-            style={{ width: 48, height: 48 }}
-            hitSlop={0}
-            accessibilityLabel="打开设置"
-            onPress={() => router.push('/settings')}
-          />
+          <View className="min-w-0 shrink">
+            <ConnectionBadge
+              status={connection.status}
+              hostName={connection.host?.name ?? connection.baseUrl}
+              action={{
+                accessibilityLabel: '打开设置',
+                onPress: () => router.push('/settings'),
+                icon: <SettingsIcon size={18} color={typeof mutedColor === 'string' ? mutedColor : undefined} />,
+              }}
+            />
+          </View>
         }
       />
-
-      <View className="flex-row items-center px-4 pb-4">
-        <ConnectionBadge
-          status={connection.status}
-          hostName={connection.host?.name ?? connection.baseUrl}
-        />
-      </View>
 
       {connection.needsPairing ? (
         <View className="px-4 pb-3">

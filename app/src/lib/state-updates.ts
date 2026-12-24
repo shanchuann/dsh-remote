@@ -11,6 +11,7 @@ import type {
   AssistantStreamFrame,
   ModelSelection,
   PendingUser,
+  QueuedPrompt,
   SessionEvent,
   SessionProjections,
   SessionRow,
@@ -296,4 +297,27 @@ export function runningFromEvent(event: SessionEvent | null | undefined): boolea
   if (event.type === 'turn/start') return true;
   if (event.type === 'turn/end') return false;
   return undefined;
+}
+
+/** Sanitize Host queue state into display rows; context injections stay hidden. */
+export function normalizeQueue(value: unknown): QueuedPrompt[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const rows: QueuedPrompt[] = [];
+  for (const raw of value) {
+    if (!isObject(raw) || typeof raw.id !== 'string' || raw.id === '') continue;
+    if (raw.placement !== 'queued' && raw.placement !== 'steering') continue;
+    if (seen.has(raw.id)) continue;
+    seen.add(raw.id);
+    const row: QueuedPrompt = {
+      id: raw.id,
+      placement: raw.placement,
+      text: typeof raw.text === 'string' ? raw.text : '',
+    };
+    if (typeof raw.requestId === 'string' && raw.requestId !== '') row.requestId = raw.requestId;
+    if (typeof raw.imageCount === 'number' && Number.isFinite(raw.imageCount) && raw.imageCount > 0) row.imageCount = raw.imageCount;
+    if (typeof raw.fileCount === 'number' && Number.isFinite(raw.fileCount) && raw.fileCount > 0) row.fileCount = raw.fileCount;
+    rows.push(row);
+  }
+  return rows;
 }

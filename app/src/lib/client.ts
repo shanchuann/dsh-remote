@@ -40,6 +40,7 @@ import type {
   SnapshotPayload,
   SubscriptionClosedPayload,
   SseErrorPayload,
+  WireGuardPeer,
 } from './types';
 import { PROTOCOL_VERSION } from './types';
 
@@ -245,6 +246,11 @@ export class RemoteClient {
     return this.request<Health>('GET', '/v1/health', undefined, { signal });
   }
 
+  /** POST /v1/vpn/peers — register this device's WireGuard public key with the Host. */
+  registerVpnPeer(publicKey: string, name?: string): Promise<WireGuardPeer> {
+    return this.request('POST', '/v1/vpn/peers', { publicKey, ...(name ? { name } : {}) });
+  }
+
   /** GET /v1/host. */
   host(signal?: AbortSignal): Promise<HostInfo> {
     return this.request<HostInfo>('GET', '/v1/host', undefined, { signal });
@@ -322,6 +328,11 @@ export class RemoteClient {
   /** POST /v1/sessions/:id/cancel. */
   cancel(id: string): Promise<{ accepted: boolean }> {
     return this.request('POST', '/v1/sessions/' + encodeURIComponent(id) + '/cancel', {});
+  }
+
+  /** POST /v1/sessions/:id/queue/:itemId — edit or steer one pending queued prompt. */
+  updateQueue(id: string, itemId: string, update: { action: 'edit'; text: string } | { action: 'steer' } | { action: 'remove' }): Promise<{ accepted: boolean }> {
+    return this.request('POST', '/v1/sessions/' + encodeURIComponent(id) + '/queue/' + encodeURIComponent(itemId), update);
   }
 
   /** POST /v1/sessions/:id/rename. */

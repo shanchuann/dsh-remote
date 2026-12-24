@@ -11,8 +11,8 @@
 | 项目 → 会话列表、创建会话 | 工作区/目录选择器、Session 列表、新建/重命名/归档 | 按项目/工作目录分组，支持展开、新建（已有 cwd/workspaceId）、下拉刷新 | 主流程已对齐；**目录浏览器、重命名、归档**未做，见 P1/P2 |
 | 历史会话与长列表 | 分页历史、Turn 导航、跳转 | 分页加载更早历史、回到最新、轮次分隔、运行中状态 | 已对齐移动端所需部分 |
 | 流式回复 / 思考 / 工具结果 | 流式文本、思考折叠、工具输入输出、工具组 | 流式 Markdown/代码块、思考折叠、工具输入输出、工具组、图片结果 | 已对齐 |
-| 模型运行状态 | 鲸鱼尾巴动画 + 「深度求索中，用时 N秒 ···」+ shimmer | **本次改为同一鲸鱼尾巴序列帧、同一文案与整秒用时**；思考块和等待状态共用 | 已对齐 |
-| 队列 / 插话 | 运行中可排队（queue）或插入当前轮（steer），PC 另有 Queue Dock 逐条编辑/删除/steer | **本次新增发送方式选择、持久化偏好、`mode` 传递、已排队/已插入气泡状态** | 发送侧已实现；Queue Dock（查看/编辑/删除队列项）未做 |
+| 模型运行状态 | 鲸鱼尾巴动画 + 「深度求索中，用时 N秒 ···」+ shimmer | 同一鲸鱼尾巴序列帧、同一文案与整秒用时，固定在输入框上方、位于排队 Dock 之下并随高度上移 | 已对齐 |
+| 队列 / 插话 | 运行中可排队（queue）或插入当前轮（steer），PC 另有 Queue Dock 逐条编辑/删除/steer | **Queue Dock：Host 实时 queue 下发、输入框上方显示、行内编辑、引导（steer）、正在引导状态；默认 queue，已移除模式选择菜单**；撤销/删除 UI 暂未暴露 | 编辑/引导已对齐；队列删除准备协议但未放按钮 |
 | 工具审批 | 会话输入区接管为审批卡：等待提示、工具与理由、拒绝/允许一次 | **本次修复 DSH 0.3 的 `toolName` 与本地化 `displayReason`，并用 BeUI MorphingModal 在屏幕顶部弹出，直接「拒绝 / 允许一次」** | 一次性工具审批已对齐；PC 可选的「记住选择」没有对应协议能力 |
 | 任务清单 / 团队任务 | Todo 列表、Agent Team、Task plan | 底部任务面板（收起/展开）、Team tasks | 已对齐可读部分 |
 | 工作区改动与交付物 | diff、chips、deliverables 预览、文件预览 | 会话内 workspace changes/diff、deliverables、文本/图片附件预览 | 已对齐会话内只读能力；完整文件浏览器未做 |
@@ -21,7 +21,7 @@
 | 子智能体 | 子智能体会话树、状态 | 头部「子智能体」入口 + 底部列表 + 可进入子会话 | 只读查看已对齐 |
 | 分支 / Fork | Fork 已完成前缀到新会话 | 消息末尾「在新对话中分支」 | 已对齐 |
 | 语音 | 实验性语音输入；TTS 朗读 | **手机本地 SenseVoiceSmall 离线听写**（模型确认弹窗、单一按钮、语言选择）；无朗读 | 输入有移动端本地优势；**朗读**未做（P2） |
-| 连接与安全 | Web 登录、会话 cookie、权限 | 六位配对码、设备 token、逐设备撤销、局域网优先 + Tailscale 回退、恢复可取消、二维码可携带两个地址 | 移动端已具备专用方案 |
+| 连接与安全 | Web 登录、会话 cookie、权限 | 六位配对码、设备 token、逐设备撤销、局域网优先 + Tailscale 回退、内置动态 WireGuard（每设备独立密钥 / `/32`，不导配置）、恢复可取消 | 移动端专用方案；动态 WireGuard 首版支持 Windows Host + Android |
 | 设置与版本 | 通用设置、模型、账户、主题等 | 连接状态、Host 信息与版本、已配对设备、语音模型、断开/重新配对 | 设备侧已对齐；模型/账户/插件设置在 PC |
 | 审批/问题历史 | 会话内回答结果 | 已决定的审批折叠进对话（ToolApproval 状态） | 已对齐 |
 
@@ -30,7 +30,6 @@
 | 能力 | PC DSH 行为 | 移动端差距 | 建议 |
 |---|---|---|---|
 | `ask_user_question` 与计划审批 | 结构化问题、选项、自定义回答、多步、计划批准/继续规划 | `problemQuestions` 能力未开；没有回答面板 | **P1**：复用本次的顶部弹窗容器，新增 question/plan 资源；选项可点选，支持自定义文本与超时 |
-| 队列管理（Queue Dock） | 查看待发送队列，逐条编辑、删除、steer；运行中排队消息可见 | 只有乐观气泡「已排队」，Host 队列未下发，不能改/删/提前插话 | **P1**：在协议里透传 DSH `sessionController.state.queue`/`pendingInput`，增加 edit/remove/steer 接口与手机底部队列条 |
 | 审批可靠性 | 审批卡可在输入区接管、可记住选择、可被桌面端接管 | 手机超时（90s）后转交桌面；协议只有一次性 allow/reject；无本地提醒 | **P1**：后台本地通知告知待审批；推送需先做隐私和权限设计；可选记住选择要扩协议 |
 | 会话搜索 | 搜索标题/内容、跳转定位 | 无搜索框、无全文检索 | **P1**：先做标题/项目名过滤（本地已载入数据），再评估 `/v1/search` 或宿主 session-query |
 | 会话名称/归档/清理 | 重命名、归档、删除入口 | 只能显示 Host 返回标题，没有这些操作 | **P1/P2**：至少补重命名与归档（协议和 Host 已有能力时优先复用） |
@@ -62,14 +61,15 @@
 
 ## 5. 路线图建议
 
-1. **P1（影响日常使用，先做）**：问题/计划回答面板 → 队列 Dock 的查看/取消/提前 steer → 待审批本地通知 → 会话重命名/归档/搜索。
+1. **P1（影响日常使用，先做）**：问题/计划回答面板 → 待审批本地通知 → 会话重命名/归档/搜索。
 2. **P2（增强）**：技能与命令补全、计划/目标只读面板、用量摘要、Android TTS、通用文件附件。
 3. **P3（新体验）**：手机端电脑实时窗口，见 [手机端电脑实时窗口方案](realtime-window-plan.md)。先只读、先 DSH 窗口、先局域网 → Tailscale。
 
 ## 6. 本次修改对应的移动端证据
 
 - 运行状态：`app/src/components/loading-states/running-whale-status.tsx`、`app/src/components/chat/beautiful/thinking-state.tsx`、`app/src/lib/running-status.ts`。
-- 队列/插话：`app/src/components/chat/composer.tsx`、`app/src/app/session/[id].tsx`、`app/src/lib/send-mode.ts`、`app/src/lib/store.ts`。
+- 队列/插话：`app/src/components/chat/queue-dock.tsx`、`app/src/app/session/[id].tsx`、`app/src/lib/state-updates.ts`、`app/src/lib/store.ts`、`plugin/src/dsh/bridge.mjs`。
+- 发送/停止互斥：`app/src/components/chat/composer.tsx`（运行中有草稿时发送按钮，清空后恢复停止）。
 - 顶部审批：`app/src/components/morphing-modal/`、`app/src/components/chat/approval-sheet.tsx`、`plugin/src/dsh/bridge.mjs`。
 - 语音模型：`app/src/components/chat/voice-settings.tsx`、`app/src/lib/voice.ts`。
 - 渐变边缘与性能：`app/src/components/common/blur-fade-edge.tsx`、`app/src/app/sessions.tsx`、`app/src/components/chat/chat-header.tsx`、`app/src/components/chat/keyboard-avoider.tsx`。
