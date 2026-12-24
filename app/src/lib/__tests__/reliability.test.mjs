@@ -584,3 +584,23 @@ test('screen taps map linearly to physical monitor pixels and clamp at edges', (
   assert.equal(screenPointForTap(10, 10, 0, 50, 1920, 1080), null);
   assert.equal(screenPointForTap(Number.NaN, 10, 100, 50, 1920, 1080), null);
 });
+
+test('reminder settings persist toggles and reject malformed stored values', async () => {
+  let stored = JSON.stringify({ done: false, approval: true, question: null });
+  const storage = {
+    async getItem() { return stored; },
+    async setItem(_key, value) { stored = value; },
+  };
+  const reminderLoad = sourceLoader({
+    '@react-native-async-storage/async-storage': { __esModule: true, default: storage },
+    zustand: { create: () => (init) => createStore(init) },
+  });
+  const reminders = reminderLoad('reminders');
+  await reminders.loadReminders();
+  assert.deepEqual(reminders.useReminders.getState(), { done: false, approval: true, question: false });
+  reminders.setReminder('question', true);
+  await Promise.resolve();
+  assert.equal(JSON.parse(stored).question, true);
+  assert.deepEqual(reminders.parseReminderSettings('not-json'), reminders.DEFAULT_REMINDERS);
+  assert.deepEqual(reminders.parseReminderSettings(JSON.stringify({ done: false })), { done: false, approval: false, question: false });
+});

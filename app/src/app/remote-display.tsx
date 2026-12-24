@@ -3,11 +3,14 @@ import { router, useFocusEffect } from 'expo-router';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  AppState,
   Image,
   type GestureResponderEvent,
   type LayoutChangeEvent,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -25,10 +28,10 @@ import {
   FolderPlusIcon,
   KeyboardIcon,
   MonitorIcon,
-  MousePointerIcon,
   ScanIcon,
   SettingsIcon,
   TerminalIcon,
+  VoiceIcon,
 } from '../components/common/icons';
 import { ScreenFrame } from '../components/common/screen';
 import {
@@ -41,9 +44,11 @@ import {
   MenuTrigger,
 } from '../components/menu';
 import { describeError } from '../lib/errors';
+import { loadReminders, setReminder, useReminders } from '../lib/reminders';
 import { getActiveToken, useRemoteStore } from '../lib/store';
 import { screenPointForTap } from '../lib/screen-input';
-import type { ScreenInfo, ScreenKey } from '../lib/types';
+import type { Approval, ScreenInfo, ScreenKey } from '../lib/types';
+import { cancelVoice, refreshVoice, startVoice, stopVoice, useVoice, voicePermissionPending } from '../lib/voice';
 
 type ControlMode = 'control' | 'view';
 type FrameSlot = 0 | 1;
@@ -62,11 +67,20 @@ function monitorLabel(screen: ScreenInfo, index: number): string {
   return screen.primary ? '主显示器' : '显示器 ' + (index + 1);
 }
 
+function isQuestionApproval(approval: Approval): boolean {
+  const tool = typeof approval.tool === 'string' ? approval.tool.toLowerCase() : '';
+  return approval.kind === 'question' || tool.includes('question') || tool.includes('ask_user');
+}
+
 /** Live view and pointer control of the Host computer's monitors, entered by swiping left on Projects. */
 export default function RemoteDisplayScreen() {
   const connection = useRemoteStore((state) => state.connection);
   const host = useRemoteStore((state) => state.host);
   const actions = useRemoteStore((state) => state.actions);
+  const approvals = useRemoteStore((state) => state.approvals);
+  const sessions = useRemoteStore((state) => state.sessions);
+  const voice = useVoice();
+  const reminders = useReminders();
   const supported = host?.capabilities?.screens === true;
   const inputSupported = host?.capabilities?.screenInput === true;
   const keyboardSupported = host?.capabilities?.screenKeyboard === true;
@@ -83,11 +97,16 @@ export default function RemoteDisplayScreen() {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | undefined>();
   const [controlMode, setControlMode] = useState<ControlMode>('control');
-  const [hapticsEnabled, setHapticsEnabled] = useState(true);
+  const hapticsEnabled = true;
   const [showHelp, setShowHelp] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [keyboardText, setKeyboardText] = useState('');
   const [keyboardBusy, setKeyboardBusy] = useState(false);
+  const [voiceDraft, setVoiceDraft] = useState<string | undefined>();
+  const [voiceSlidingCancel, setVoiceSlidingCancel] = useState(false);
+  const [voiceSending, setVoiceSending] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [reminderNotice, setReminderNotice] = useState<{ title: string; detail: string; serial: number } | null>(null);
   const [controlError, setControlError] = useState<string | undefined>();
   const [lastAction, setLastAction] = useState<string | undefined>();
   const [tap, setTap] = useState<{ x: number; y: number; serial: number } | null>(null);
@@ -97,10 +116,16 @@ export default function RemoteDisplayScreen() {
   const [frameSeq, setFrameSeq] = useState(1);
   const [settledSeq, setSettledSeq] = useState(0);
   const [activeSlot, setActiveSlot] = useState<FrameSlot>(0);
-  const [activeUri, setActiveUri] = useState<string | undefined>();
+  const [slotUris, setSlotUris] = useState<[string | undefined, string | undefined]>([undefined, undefined]);
   const [frameError, setFrameError] = useState(false);
   const previewSize = useRef({ width: 0, height: 0 });
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const voiceTicket = useRef(0);
+  const voiceStarting = useRef(false);
+  const voiceCancelled = useRef(false);
+  const voicePressY = useRef(0);
+  const previousAnyRunning = useRef(sessions.some((row) => row.running));
+  const previousApprovalIds = useRef(new Set(approvals.map((item) => item.id)));
 
   const loadScreens = useCallback(async () => {
     if (!supported || !connected) return;
@@ -131,6 +156,59 @@ export default function RemoteDisplayScreen() {
     : undefined;
   const effectiveMode: ControlMode = inputSupported ? controlMode : 'view';
   const canControl = effectiveMode === 'control' && connected && selected !== undefined && inputSupported;
+  const voiceRecording = voice.phase === 'recording';
+  const voiceRecognizing = voice.phase === 'recognizing';
+  const anySessionRunning = sessions.some((row) => row.running);
+
+  const notifyReminder = useCallback((title: string, detail: string) => {
+    setReminderNotice((previous) => ({ title, detail, serial: (previous?.serial ?? 0) + 1 }));
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    void loadReminders();
+  }, []);
+
+  useEffect(() => {
+    void refreshVoice().catch(() => undefined);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' && !voicePermissionPending()) {
+        voiceTicket.current += 1;
+        cancelVoice();
+        setVoiceSlidingCancel(false);
+      }
+    });
+    return () => {
+      subscription.remove();
+      voiceTicket.current += 1;
+      cancelVoice();
+    };
+  }, []);
+
+  useEffect(() => {
+    const wasRunning = previousAnyRunning.current;
+    previousAnyRunning.current = anySessionRunning;
+    if (wasRunning && !anySessionRunning && reminders.done) {
+      notifyReminder('本轮回复完成', '电脑上的本轮任务已经结束。');
+    }
+  }, [anySessionRunning, notifyReminder, reminders.done]);
+
+  useEffect(() => {
+    const previous = previousApprovalIds.current;
+    previousApprovalIds.current = new Set(approvals.map((item) => item.id));
+    const added = approvals.filter((item) => !previous.has(item.id));
+    if (added.length === 0) return;
+    const questions = added.filter(isQuestionApproval);
+    const confirmations = added.filter((item) => !isQuestionApproval(item));
+    if (questions.length > 0 && reminders.question) notifyReminder('需要补充信息', '电脑上的任务正在等你补充信息。');
+    if (confirmations.length > 0 && reminders.approval) notifyReminder('需要审批或确认', '电脑上的任务正在等待你的确认。');
+  }, [approvals, notifyReminder, reminders.approval, reminders.question]);
+
+  useEffect(() => {
+    if (reminderNotice === null) return;
+    const timer = setTimeout(() => setReminderNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [reminderNotice]);
 
   useEffect(() => {
     if (!connected || phase !== 'ready' || selectedId === undefined || frameUri === undefined) return;
@@ -158,8 +236,11 @@ export default function RemoteDisplayScreen() {
 
   const pendingSlot: FrameSlot = activeSlot === 0 ? 1 : 0;
   const hasPendingFrame = settledSeq !== frameSeq && frameUri !== undefined;
-  const slotUri0 = activeSlot === 0 ? activeUri : (hasPendingFrame ? frameUri : undefined);
-  const slotUri1 = activeSlot === 1 ? activeUri : (hasPendingFrame ? frameUri : undefined);
+  // Keep the previous frame in the other slot: never clear its source, so Android
+  // has nothing to tear down or fade while the next frame loads off-screen.
+  const slotUri0 = pendingSlot === 0 && hasPendingFrame ? frameUri : slotUris[0];
+  const slotUri1 = pendingSlot === 1 && hasPendingFrame ? frameUri : slotUris[1];
+  const activeUri = slotUris[activeSlot];
   const authHeaders = useMemo(
     () => (token ? { Authorization: 'Bearer ' + token } : undefined),
     [token],
@@ -177,11 +258,12 @@ export default function RemoteDisplayScreen() {
     if (id === selectedId || id === '') return;
     setSelectedId(id);
     setActiveSlot(0);
-    setActiveUri(undefined);
+    setSlotUris([undefined, undefined]);
     setFrameError(false);
     setControlError(undefined);
     setLastAction(undefined);
     setTap(null);
+    setVoiceDraft(undefined);
     setFrameSeq((value) => value + 1);
   };
 
@@ -211,8 +293,12 @@ export default function RemoteDisplayScreen() {
 
   const handleFrameLoaded = (slot: FrameSlot, uri: string | undefined) => {
     if (uri === undefined || uri !== frameUri || slot !== pendingSlot) return;
+    setSlotUris((previous) => {
+      const next: [string | undefined, string | undefined] = [previous[0], previous[1]];
+      next[slot] = uri;
+      return next;
+    });
     setActiveSlot(slot);
-    setActiveUri(uri);
     setSettledSeq(frameSeq);
     setFrameError(false);
   };
@@ -280,6 +366,117 @@ export default function RemoteDisplayScreen() {
     }
   };
 
+  const beginVoiceInput = async () => {
+    if (!connected || !selected || !keyboardSupported || !inputSupported) {
+      setControlError('当前 Host 暂不支持语音文字输入');
+      return;
+    }
+    const phase = useVoice.getState().phase;
+    if (voiceStarting.current || phase === 'recording' || phase === 'recognizing') return;
+    if (!voice.supported) {
+      Alert.alert('本地语音输入', '此版本不支持本地语音。');
+      return;
+    }
+    if (!voice.ready) {
+      Alert.alert('本地语音输入', '请先在设置页下载并校验语音模型。', [
+        { text: '取消', style: 'cancel' },
+        { text: '去设置', onPress: () => router.push('/settings') },
+      ]);
+      return;
+    }
+    voiceStarting.current = true;
+    voiceCancelled.current = false;
+    setVoiceSlidingCancel(false);
+    setVoiceDraft(undefined);
+    setControlError(undefined);
+    const ticket = ++voiceTicket.current;
+    try {
+      await startVoice();
+      if (ticket !== voiceTicket.current || voiceCancelled.current) cancelVoice();
+    } catch (cause) {
+      if (ticket === voiceTicket.current) {
+        Alert.alert('无法开始录音', cause instanceof Error ? cause.message : String(cause));
+      }
+    } finally {
+      voiceStarting.current = false;
+    }
+  };
+
+  const finishVoiceInput = async () => {
+    if (voiceStarting.current) {
+      voiceCancelled.current = true;
+      voiceTicket.current += 1;
+      setVoiceSlidingCancel(false);
+      return;
+    }
+    if (voiceCancelled.current) {
+      voiceCancelled.current = false;
+      voiceTicket.current += 1;
+      cancelVoice();
+      setVoiceSlidingCancel(false);
+      return;
+    }
+    if (useVoice.getState().phase !== 'recording') return;
+    const ticket = ++voiceTicket.current;
+    try {
+      const text = await stopVoice();
+      if (ticket !== voiceTicket.current) return;
+      if (text.trim()) {
+        setVoiceDraft(text.trim());
+        setLastAction('语音已转文字，确认后发送');
+      } else {
+        setControlError('没有识别到语音，请靠近麦克风重试');
+      }
+    } catch (cause) {
+      if (ticket === voiceTicket.current) {
+        setControlError('语音识别失败：' + (cause instanceof Error ? cause.message : String(cause)));
+      }
+    } finally {
+      voiceCancelled.current = false;
+      setVoiceSlidingCancel(false);
+    }
+  };
+
+  const handleVoicePressIn = (event: GestureResponderEvent) => {
+    voicePressY.current = event.nativeEvent.pageY;
+    voiceCancelled.current = false;
+    setVoiceSlidingCancel(false);
+    void beginVoiceInput();
+  };
+
+  const handleVoiceTouchMove = (event: GestureResponderEvent) => {
+    if (!voiceStarting.current && useVoice.getState().phase !== 'recording') return;
+    const upward = voicePressY.current - event.nativeEvent.pageY;
+    if (upward > 56 && !voiceCancelled.current) {
+      voiceCancelled.current = true;
+      voiceTicket.current += 1;
+      cancelVoice();
+      setVoiceSlidingCancel(true);
+    }
+  };
+
+  const handleVoicePressOut = () => {
+    void finishVoiceInput();
+  };
+
+  const submitVoiceDraft = async () => {
+    const text = (voiceDraft ?? '').trim();
+    if (!text || voiceSending || !selected || !keyboardSupported || !connected) return;
+    setVoiceSending(true);
+    setControlError(undefined);
+    try {
+      const accepted = await actions.typeScreenText(selected.id, text);
+      if (!accepted) { setControlError('Host 未接受语音文字'); return; }
+      setVoiceDraft(undefined);
+      setLastAction('已向电脑输入语音文字');
+      if (hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined);
+    } catch (cause) {
+      setControlError(describeError(cause));
+    } finally {
+      setVoiceSending(false);
+    }
+  };
+
   const toggleControlMode = () => {
     setControlMode((mode) => mode === 'control' ? 'view' : 'control');
     setControlError(undefined);
@@ -317,7 +514,7 @@ export default function RemoteDisplayScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View className="flex-row items-center justify-between gap-2 px-4 pb-3 pt-2">
-          <Text numberOfLines={1} className="shrink text-[23px] font-semibold italic tracking-tight text-foreground">DSH Remote</Text>
+          <Text numberOfLines={1} className="shrink text-[23px] font-semibold text-foreground">远程控制</Text>
           <View className="flex-row items-center gap-0.5">
             <Button size="icon" variant="ghost" icon={KeyboardIcon} accessibilityLabel={keyboardSupported ? '打开手机输入法' : '显示操作说明'} className="h-10 w-10 rounded-full" onPress={() => { if (!keyboardSupported) { setShowHelp((value) => !value); return; } setKeyboardOpen((value) => !value); setShowHelp(false); }} />
             <Button size="icon" variant="ghost" icon={ClockIcon} accessibilityLabel="立即刷新屏幕画面" className="h-10 w-10 rounded-full" onPress={refreshFrame} />
@@ -403,8 +600,8 @@ export default function RemoteDisplayScreen() {
             <View className="flex-1">
               {showLiveFrame ? (
                 <>
-                  <Image source={source0} resizeMode="contain" pointerEvents="none" accessible={false} style={{ position: 'absolute', width: '100%', height: '100%', opacity: activeSlot === 0 ? 1 : 0 }} onLoad={() => handleFrameLoaded(0, slotUri0)} onError={() => handleFrameFailed(0, slotUri0)} />
-                  <Image source={source1} resizeMode="contain" pointerEvents="none" accessible={false} style={{ position: 'absolute', width: '100%', height: '100%', opacity: activeSlot === 1 ? 1 : 0 }} onLoad={() => handleFrameLoaded(1, slotUri1)} onError={() => handleFrameFailed(1, slotUri1)} />
+                  <Image source={source0} resizeMode="contain" fadeDuration={0} pointerEvents="none" accessible={false} style={{ position: 'absolute', width: '100%', height: '100%', opacity: activeSlot === 0 ? 1 : 0 }} onLoad={() => handleFrameLoaded(0, slotUri0)} onError={() => handleFrameFailed(0, slotUri0)} />
+                  <Image source={source1} resizeMode="contain" fadeDuration={0} pointerEvents="none" accessible={false} style={{ position: 'absolute', width: '100%', height: '100%', opacity: activeSlot === 1 ? 1 : 0 }} onLoad={() => handleFrameLoaded(1, slotUri1)} onError={() => handleFrameFailed(1, slotUri1)} />
                 </>
               ) : null}
               {activeUri === undefined && !frameError && phase !== 'loading' ? (
@@ -448,7 +645,7 @@ export default function RemoteDisplayScreen() {
 
         <View className="relative h-12 flex-row items-center justify-between px-4">
           <View className="flex-row items-center gap-2">
-            <Button size="icon" variant={hapticsEnabled ? 'secondary' : 'ghost'} icon={BellIcon} accessibilityLabel={hapticsEnabled ? '关闭触感反馈' : '开启触感反馈'} className="h-10 w-10 rounded-full" onPress={() => { setHapticsEnabled((value) => !value); if (!hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined); }} />
+            <Button size="icon" variant={Object.values(reminders).some(Boolean) ? 'secondary' : 'ghost'} icon={BellIcon} accessibilityLabel="需要我时提醒设置" className="h-10 w-10 rounded-full" onPress={() => setReminderOpen(true)} />
             <Button size="icon" variant="ghost" icon={FolderPlusIcon} accessibilityLabel="立即刷新屏幕画面" className="h-10 w-10 rounded-full" onPress={refreshFrame} />
           </View>
           <View pointerEvents="none" className="absolute h-1 w-12 rounded-full bg-border" style={{ left: '50%', top: '50%', marginLeft: -24, marginTop: -2 }} />
@@ -518,14 +715,48 @@ export default function RemoteDisplayScreen() {
             {lastAction ? <Text className="mt-3 text-xs text-muted">{lastAction}</Text> : null}
             {controlError ? <Text className="mt-2 text-xs leading-5 text-destructive">{controlError}</Text> : null}
             <View className="flex-1" />
+            {voiceDraft !== undefined ? (
+              <View className="mb-3 rounded-2xl border border-border bg-background px-3 py-3">
+                <TextInput
+                  multiline
+                  value={voiceDraft}
+                  onChangeText={setVoiceDraft}
+                  editable={!voiceSending}
+                  accessibilityLabel="核对语音转写文字，可修改后发送"
+                  className="max-h-28 p-0 text-sm leading-5 text-foreground"
+                />
+                <View className="mt-2 flex-row items-center justify-between gap-2">
+                  <Text className="text-[11px] text-muted">核对后点箭头发送到电脑</Text>
+                  <View className="flex-row items-center gap-2">
+                    <Button size="icon" variant="ghost" icon={CloseIcon} accessibilityLabel="放弃语音文字" disabled={voiceSending} onPress={() => setVoiceDraft(undefined)} className="h-9 w-9 rounded-full" />
+                    <Button size="icon" variant="primary" icon={ArrowUpIcon} accessibilityLabel="发送语音文字到电脑" disabled={voiceSending || voiceDraft.trim().length === 0 || !keyboardSupported || !connected} onPress={() => void submitVoiceDraft()} className="h-10 w-10 rounded-full" />
+                  </View>
+                </View>
+              </View>
+            ) : null}
             <Button
-              variant={canControl ? 'secondary' : 'primary'}
+              variant="primary"
               size="lg"
-              startIcon={MousePointerIcon}
+              startIcon={VoiceIcon}
+              disabled={!keyboardSupported || !connected || !inputSupported || voiceRecognizing || voiceSending}
+              onPressIn={handleVoicePressIn}
+              onPressOut={handleVoicePressOut}
+              onTouchMove={handleVoiceTouchMove}
+              accessibilityLabel="按住说话，松手后核对发送到电脑，上滑取消"
+              className="w-full justify-center"
+            >
+              {voiceRecognizing ? '正在识别…' : voiceRecording ? (voiceSlidingCancel ? '松开取消' : '松开发送') : '按住说话'}
+            </Button>
+            <Text className="mt-2 text-center text-[11px] leading-4 text-muted">
+              {!keyboardSupported ? '升级 Host 至 0.1.23 后可用语音文字输入' : voiceSlidingCancel ? '松手即取消本次录音' : '先点按屏幕聚焦电脑窗口；按住说话，松手核对，上滑取消'}
+            </Text>
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={!inputSupported || !connected}
               onPress={toggleControlMode}
               accessibilityLabel={canControl ? '暂停屏幕点击' : '开启屏幕点击'}
-              className="w-full justify-center"
+              className="mt-1 w-full justify-center"
             >
               {!inputSupported ? '升级 Host 后可点击控制' : canControl ? '暂停屏幕点击' : '开启屏幕点击'}
             </Button>
@@ -533,6 +764,66 @@ export default function RemoteDisplayScreen() {
         </View>
         )}
       </ScrollView>
+      {reminderNotice !== null ? (
+        <View pointerEvents="none" className="absolute left-4 right-4 top-4 flex-row items-start gap-3 rounded-2xl border border-border bg-surface px-4 py-3">
+          <BellIcon size={18} color={primary} />
+          <View className="min-w-0 flex-1">
+            <Text className="text-sm font-semibold text-foreground">{reminderNotice.title}</Text>
+            <Text className="mt-0.5 text-xs leading-5 text-muted">{reminderNotice.detail}</Text>
+          </View>
+        </View>
+      ) : null}
+      {reminderOpen ? (
+        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭提醒设置" onPress={() => setReminderOpen(false)} style={StyleSheet.absoluteFill} className="bg-black/30" />
+          <View className="absolute bottom-0 left-0 right-0 px-3 pb-2">
+            <View className="rounded-[30px] border border-border bg-surface px-4 pb-4 pt-3">
+              <View className="h-1.5 w-10 self-center rounded-full bg-border" />
+              <Text className="mt-5 text-[26px] font-bold leading-8 text-foreground">需要我时提醒</Text>
+              <Text className="mt-2 text-xs leading-5 text-muted">选择需要提醒你的时刻。提醒会在远程控制页前台显示并触感提示。</Text>
+              <View className="mt-4 overflow-hidden rounded-2xl bg-background">
+                <ReminderRow label="本轮回复完成" description="电脑上的任务结束时提醒" value={reminders.done} onChange={(value) => setReminder('done', value)} />
+                <View className="ml-4 h-px bg-border" />
+                <ReminderRow label="需要审批或确认" description="电脑上的任务等待确认时提醒" value={reminders.approval} onChange={(value) => setReminder('approval', value)} />
+                <View className="ml-4 h-px bg-border" />
+                <ReminderRow label="需要补充信息" description="Host 上报补充信息请求时提醒" value={reminders.question} onChange={(value) => setReminder('question', value)} />
+              </View>
+              <Button variant="secondary" size="md" onPress={() => setReminderOpen(false)} className="mt-4 w-full justify-center">完成</Button>
+            </View>
+          </View>
+        </View>
+      ) : null}
     </ScreenFrame>
+  );
+}
+
+function ReminderRow({
+  label,
+  description,
+  value,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <View className="flex-row items-center justify-between gap-3 px-4 py-3.5">
+      <View className="min-w-0 flex-1">
+        <Text className="text-[15px] text-foreground">{label}</Text>
+        <Text className="mt-0.5 text-[11px] leading-4 text-muted">{description}</Text>
+      </View>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel={label}
+        accessibilityState={{ checked: value }}
+        hitSlop={8}
+        onPress={() => onChange(!value)}
+        className={'h-7 w-12 justify-center rounded-full border px-0.5 ' + (value ? 'border-primary bg-primary' : 'border-border bg-muted/30')}
+      >
+        <View className={'h-6 w-6 rounded-full bg-background ' + (value ? 'self-end' : 'self-start')} />
+      </Pressable>
+    </View>
   );
 }

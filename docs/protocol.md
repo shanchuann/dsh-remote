@@ -257,7 +257,7 @@ Host 配置了 `vpnControlUrl` 后向控制面注册自己，得到独立私网�
  - `POST /v1/screens/:id/click`（需设备 token）body `{ "x": 960, "y": 540, "button": "left" }`；坐标是该显示器内以物理像素为单位的局部坐标，`button` 默认 `left`，可 `left/right/middle`。成功返回 `{ "clicked": true }`；越界/非整数/未知显示器 `400 invalid-argument`，桌面不可控 `409 stream-unavailable`。`capabilities.screenInput=true` 表示支持此接口。
 - `POST /v1/screens/:id/type` body `{ "text": "你好" }`（1–2000 字符）→ `{ "typed": true }`；使用 Win32 `SendInput`（`KEYEVENTF_UNICODE`）把 Unicode 文字送到当前焦点窗口。`POST /v1/screens/:id/key` body `{ "key": "enter" }`，支持 `enter/tab/escape/backspace/delete/up/down/left/right/home/end` → `{ "pressed": true }`。`capabilities.screenKeyboard=true` 表示支持。
 - 能力未启用 → `capabilities.screens=false`，接口返回 `503 feature-unavailable`。id 无效/该显示器已不存在 → `400 invalid-argument`；桌面锁定或抓取失败 → `409 stream-unavailable`。
-- 屏幕捕获仅支持 Windows Host；macOS/Linux Host 能力位为 false。Host 的持久 PowerShell 工作进程使用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，确保不同缩放显示器返回各自物理像素边界，不会在副屏向左偏移。App 项目页左滑进入远程屏幕页，按设计稿布局提供顶部品牌与动作按钮、模式/显示器下拉、远程画面、操作行与触控面板；点按预览按 `floor(local/view * screen)` 映射并夹在边界内，使用双缓冲帧避免刷新闪烁，约每秒刷新一帧。
+- 屏幕捕获仅支持 Windows Host；macOS/Linux Host 能力位为 false。Host 的持久 PowerShell 工作进程使用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，确保不同缩放显示器返回各自物理像素边界，不会在副屏向左偏移。App 项目页左滑进入远程屏幕页，按设计稿布局提供顶部品牌与动作按钮、模式/显示器下拉、远程画面、操作行与触控面板；点按预览按 `floor(local/view * screen)` 映射并夹在边界内，使用双缓冲帧避免刷新闪烁，约每秒刷新一帧。 App 手机输入法（文字/特殊键）与「按住说话」语音转写均通过 `/v1/screens/:id/type`、`/key` 发送，复用现有本地语音模块；提醒设置仅存于 App 本地。
 
 ### 3.9 取消 / 重命名 / 选模型
 
