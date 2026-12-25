@@ -245,6 +245,18 @@ export function createRemoteServer(options) {
     },
     {
       method: "POST",
+      pattern: /^\/v1\/screens\/([^/]+)\/drag$/,
+      bodyLimit: SMALL_BODY_LIMIT,
+      handler: async ({ params, body }) => ({ body: await service.dragScreen(decodeParam(params[0]), body) })
+    },
+    {
+      method: "POST",
+      pattern: /^\/v1\/screens\/([^/]+)\/scroll$/,
+      bodyLimit: SMALL_BODY_LIMIT,
+      handler: async ({ params, body }) => ({ body: await service.scrollScreen(decodeParam(params[0]), body) })
+    },
+    {
+      method: "POST",
       pattern: /^\/v1\/vpn\/peers$/,
       bodyLimit: SMALL_BODY_LIMIT,
       handler: async ({ device, body }) => ({ body: await service.registerVpnPeer(device, body) })

@@ -21,6 +21,8 @@ test("non-Windows hosts advertise no screen support", async () => {
   assert.equal(capture.supported, false);
   assert.deepEqual(await capture.list(), []);
   await assert.rejects(() => capture.capture("screen-0"), (error) => error.code === "screen-unavailable");
+  await assert.rejects(() => capture.drag("screen-0", 0, 0, 1, 1), (error) => error.code === "screen-unavailable");
+  await assert.rejects(() => capture.scroll("screen-0", 0, 0, 120, 0), (error) => error.code === "screen-unavailable");
   capture.dispose();
 });
 
@@ -30,6 +32,8 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
   const clicks = [];
   const typed = [];
   const keys = [];
+  const dragged = [];
+  const scrolled = [];
   const screens = {
     supported: true,
     async list() { return [{ id: "screen-0", name: "DISPLAY1", primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { id: "screen-1", name: "DISPLAY2", primary: false, x: 1920, y: 0, width: 2560, height: 1440 }]; },
@@ -37,6 +41,8 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     async click(id, x, y, button) { clicks.push([id, x, y, button]); if (id === "screen-9") { const error = new Error("显示器不存在，请刷新显示器列表"); error.code = "invalid-argument"; throw error; } },
     async typeText(id, text) { typed.push([id, text]); },
     async pressKey(id, key) { keys.push([id, key]); },
+    async drag(id, fromX, fromY, toX, toY, button) { dragged.push([id, fromX, fromY, toX, toY, button]); },
+    async scroll(id, x, y, deltaY, deltaX) { scrolled.push([id, x, y, deltaY, deltaX]); },
     dispose() { disposed += 1; }
   };
   const harness = await startHarness({ screenCapture: screens });
@@ -48,6 +54,7 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     assert.equal(host.body.capabilities.screens, true);
     assert.equal(host.body.capabilities.screenInput, true);
     assert.equal(host.body.capabilities.screenKeyboard, true);
+    assert.equal(host.body.capabilities.screenPointer, true);
     const listed = await request(harness.baseUrl, "/v1/screens", { token: paired.token });
     assert.equal(listed.status, 200);
     assert.deepEqual(listed.body.screens.map((item) => item.id), ["screen-0", "screen-1"]);
@@ -96,5 +103,29 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     assert.equal(badKey.status, 400);
     const unauthType = await request(harness.baseUrl, "/v1/screens/screen-0/type", { method: "POST", body: { text: "x" } });
     assert.equal(unauthType.status, 401);
+    const dragResponse = await request(harness.baseUrl, "/v1/screens/screen-1/drag", { token: paired.token, method: "POST", body: { fromX: 100, fromY: 200, toX: 300, toY: 400 } });
+    assert.equal(dragResponse.status, 200);
+    assert.deepEqual(dragResponse.body, { dragged: true });
+    assert.deepEqual(dragged[0], ["screen-1", 100, 200, 300, 400, "left"]);
+    const rightDrag = await request(harness.baseUrl, "/v1/screens/screen-0/drag", { token: paired.token, method: "POST", body: { fromX: 1, fromY: 2, toX: 3, toY: 4, button: "right" } });
+    assert.equal(rightDrag.status, 200);
+    assert.deepEqual(dragged[1], ["screen-0", 1, 2, 3, 4, "right"]);
+    for (const badBody of [{}, { fromX: -1, fromY: 0, toX: 1, toY: 1 }, { fromX: 0, fromY: 0, toX: 1.5, toY: 1 }, { fromX: 0, fromY: 0, toX: 1, toY: 1, button: "side" }]) {
+      const bad = await request(harness.baseUrl, "/v1/screens/screen-0/drag", { token: paired.token, method: "POST", body: badBody });
+      assert.equal(bad.status, 400);
+    }
+    const scrollResponse = await request(harness.baseUrl, "/v1/screens/screen-1/scroll", { token: paired.token, method: "POST", body: { x: 960, y: 540, deltaY: -360 } });
+    assert.equal(scrollResponse.status, 200);
+    assert.deepEqual(scrollResponse.body, { scrolled: true });
+    assert.deepEqual(scrolled[0], ["screen-1", 960, 540, -360, 0]);
+    const horizontalScroll = await request(harness.baseUrl, "/v1/screens/screen-0/scroll", { token: paired.token, method: "POST", body: { x: 5, y: 6, deltaY: 0, deltaX: 120 } });
+    assert.equal(horizontalScroll.status, 200);
+    assert.deepEqual(scrolled[1], ["screen-0", 5, 6, 0, 120]);
+    for (const badBody of [{}, { x: 0, y: 0, deltaY: 0 }, { x: 0, y: 0, deltaY: 12001 }, { x: 0.5, y: 0, deltaY: 120 }, { x: 0, y: 0, deltaY: "120" }]) {
+      const bad = await request(harness.baseUrl, "/v1/screens/screen-0/scroll", { token: paired.token, method: "POST", body: badBody });
+      assert.equal(bad.status, 400);
+    }
+    const unauthDrag = await request(harness.baseUrl, "/v1/screens/screen-0/drag", { method: "POST", body: { fromX: 0, fromY: 0, toX: 1, toY: 1 } });
+    assert.equal(unauthDrag.status, 401);
   } finally { await harness.close(); assert.equal(disposed, 1); }
 });

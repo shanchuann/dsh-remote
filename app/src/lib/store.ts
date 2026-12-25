@@ -137,6 +137,10 @@ export interface RemoteActions {
   typeScreenText(screenId: string, text: string): Promise<boolean>;
   /** Press a named key in the focused Host window. */
   pressScreenKey(screenId: string, key: ScreenKey): Promise<boolean>;
+  /** Drag the Host pointer between two screen-local pixels. */
+  dragScreen(screenId: string, fromX: number, fromY: number, toX: number, toY: number, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
+  /** Send wheel scrolling at a screen-local pixel. */
+  scrollScreen(screenId: string, x: number, y: number, deltaY: number, deltaX?: number): Promise<boolean>;
   selectModel(selection: ModelSelection): Promise<void>;
   loadModels(): Promise<void>;
   refreshHost(): Promise<void>;
@@ -460,6 +464,8 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         set((state) => ({
           connection: { ...state.connection, status: 'connected', error: undefined },
         }));
+        // Capabilities can change when the desktop plugin updates or restarts.
+        void get().actions.refreshHost();
         if (reconnected) {
           const sessionId = get().current.sessionId;
           if (sessionId) void reopenAfterReconnect(sessionId);
@@ -791,10 +797,13 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         return;
       }
       // Backgrounding or a short idle pause never closes the stream. If it is
-      // still live on return, reuse it as-is: no health round-trip, no re-open
-      // and no snapshot reset. A stream that actually went silent for the
-      // one-minute watchdog reconnects and restores its subscription on open.
-      if (streamLive) return;
+      // still live on return, reuse the session/subscription as-is (no health
+      // round-trip, re-open or snapshot reset), but refresh the Host descriptor
+      // so a desktop plugin update becomes visible without reconnecting.
+      if (streamLive) {
+        void get().actions.refreshHost();
+        return;
+      }
       if (!activeToken || get().connection.needsPairing) return;
       set((state) => ({
         connection: { ...state.connection, status: 'connecting', error: undefined },
@@ -827,6 +836,16 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     async pressScreenKey(screenId, key) {
       const result = await requireClient().pressScreenKey(screenId, key);
       return result?.pressed !== false;
+    },
+
+    async dragScreen(screenId, fromX, fromY, toX, toY, button = 'left') {
+      const result = await requireClient().dragScreen(screenId, fromX, fromY, toX, toY, button);
+      return result?.dragged !== false;
+    },
+
+    async scrollScreen(screenId, x, y, deltaY, deltaX = 0) {
+      const result = await requireClient().scrollScreen(screenId, x, y, deltaY, deltaX);
+      return result?.scrolled !== false;
     },
 
     async switchBaseUrl(baseUrl, fallbackBaseUrl) {

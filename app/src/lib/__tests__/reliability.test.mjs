@@ -134,7 +134,7 @@ test('launch and foreground restore share one in-flight connection', async () =>
   assert.equal(requests, 1);
 });
 
-test('foregrounding a live connection reuses it without health checks or reloading the session', async () => {
+test('foregrounding a live connection refreshes Host capabilities without health checks or reloading the session', async () => {
   const h = harness(); assert.equal(await h.actions.restore(), true); await h.actions.openSession('a');
   const client = h.FakeClient.latest;
   client.emit('snapshot', { sessionId: 'a', records: records(100), cursor: 100, hasMore: false });
@@ -142,10 +142,13 @@ test('foregrounding a live connection reuses it without health checks or reloadi
   const openedBefore = client.opened.length; const connectsBefore = client.connectEventsCalls;
   let healthCalls = 0; let hostCalls = 0;
   client.health = async () => { healthCalls += 1; return { protocol: 1 }; };
-  client.host = async () => { hostCalls += 1; return { name: 'fixture', hostId: 'host' }; };
+  client.host = async () => { hostCalls += 1; return { name: 'fixture', hostId: 'host', pluginVersion: '0.1.24', capabilities: { screenPointer: true } }; };
   await h.actions.resume();
+  await Promise.resolve(); await Promise.resolve();
   assert.equal(healthCalls, 0);
-  assert.equal(hostCalls, 0);
+  assert.equal(hostCalls, 1);
+  assert.equal(h.store.getState().host.pluginVersion, '0.1.24');
+  assert.equal(h.store.getState().host.capabilities.screenPointer, true);
   assert.equal(client.opened.length, openedBefore);
   assert.equal(client.connectEventsCalls, connectsBefore);
   assert.deepEqual(h.store.getState().current.events.map((item) => item.seq), [100]);
@@ -574,6 +577,21 @@ test('typeScreenText and pressScreenKey forward remote keyboard input to the Hos
   assert.deepEqual(keys[0], ['screen-0', 'enter']);
   h.FakeClient.latest.pressScreenKey = async () => ({ pressed: false });
   assert.equal(await h.actions.pressScreenKey('screen-0', 'tab'), false);
+});
+
+test('dragScreen and scrollScreen forward pointer gestures to the Host', async () => {
+  const h = harness(); await h.actions.restore();
+  const dragged = []; const scrolled = [];
+  h.FakeClient.latest.dragScreen = async (...args) => { dragged.push(args); return { dragged: true }; };
+  h.FakeClient.latest.scrollScreen = async (...args) => { scrolled.push(args); return { scrolled: true }; };
+  assert.equal(await h.actions.dragScreen('screen-0', 100, 200, 300, 400), true);
+  assert.deepEqual(dragged[0], ['screen-0', 100, 200, 300, 400, 'left']);
+  assert.equal(await h.actions.scrollScreen('screen-1', 960, 540, -360), true);
+  assert.deepEqual(scrolled[0], ['screen-1', 960, 540, -360, 0]);
+  h.FakeClient.latest.dragScreen = async () => ({ dragged: false });
+  h.FakeClient.latest.scrollScreen = async () => ({ scrolled: false });
+  assert.equal(await h.actions.dragScreen('screen-0', 0, 0, 1, 1), false);
+  assert.equal(await h.actions.scrollScreen('screen-0', 0, 0, 120), false);
 });
 
 test('screen taps map linearly to physical monitor pixels and clamp at edges', () => {

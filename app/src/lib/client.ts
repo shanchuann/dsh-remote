@@ -268,6 +268,16 @@ export class RemoteClient {
     return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/key', { key });
   }
 
+  /** POST /v1/screens/:id/drag — press, move and release the pointer between two screen-local pixels. */
+  dragScreen(id: string, fromX: number, fromY: number, toX: number, toY: number, button: 'left' | 'right' | 'middle' = 'left'): Promise<{ dragged: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/drag', { fromX, fromY, toX, toY, button });
+  }
+
+  /** POST /v1/screens/:id/scroll — send a wheel delta at a screen-local pixel. */
+  scrollScreen(id: string, x: number, y: number, deltaY: number, deltaX = 0): Promise<{ scrolled: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/scroll', { x, y, deltaY, deltaX });
+  }
+
   /** POST /v1/vpn/peers — register this device's WireGuard public key with the Host. */
   registerVpnPeer(publicKey: string, name?: string): Promise<WireGuardPeer> {
     return this.request('POST', '/v1/vpn/peers', { publicKey, ...(name ? { name } : {}) });

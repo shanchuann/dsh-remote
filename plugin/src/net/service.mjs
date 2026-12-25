@@ -28,6 +28,7 @@ const DEFAULT_CAPABILITIES = Object.freeze({
   screens: false,
   screenInput: false,
   screenKeyboard: false,
+  screenPointer: false,
   wireguard: false,
   images: true,
   queueActions: false
@@ -212,7 +213,7 @@ export class RemoteService {
       platform: asString(isRecord(raw) ? raw.platform : undefined) ?? process.platform,
       dshVersion: asString(isRecord(raw) ? raw.dshVersion : undefined) ?? "unknown",
       defaultCwd: asString(isRecord(raw) ? raw.defaultCwd : undefined) ?? process.cwd(),
-      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, screenInput: this.screens?.supported === true && typeof this.screens.click === "function", screenKeyboard: this.screens?.supported === true && typeof this.screens.typeText === "function" && typeof this.screens.pressKey === "function", wireguard: this.vpn?.configured === true }
+      capabilities: { ...DEFAULT_CAPABILITIES, ...capabilities, screens: this.screens?.supported === true, screenInput: this.screens?.supported === true && typeof this.screens.click === "function", screenKeyboard: this.screens?.supported === true && typeof this.screens.typeText === "function" && typeof this.screens.pressKey === "function", screenPointer: this.screens?.supported === true && typeof this.screens.drag === "function" && typeof this.screens.scroll === "function", wireguard: this.vpn?.configured === true }
     };
   }
 
@@ -555,6 +556,42 @@ export class RemoteService {
     catch (error) {
       if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
       throw apiError("stream-unavailable", error?.message ?? "无法向电脑发送按键");
+    }
+  }
+
+  /** POST /v1/screens/:id/drag — press, move and release the pointer inside one monitor. */
+  async dragScreen(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.drag !== "function") throw apiError("feature-unavailable", "Host 未启用远程拖动");
+    const id = requireString(screenId, "screenId", 32);
+    const { fromX, fromY, toX, toY } = body ?? {};
+    for (const value of [fromX, fromY, toX, toY]) {
+      if (!Number.isInteger(value) || value < 0 || value > 100000) throw apiError("invalid-argument", "拖动坐标必须是显示器内的非负整数像素");
+    }
+    const button = body?.button === undefined ? "left" : body.button;
+    if (button !== "left" && button !== "right" && button !== "middle") throw apiError("invalid-argument", "button must be left, right or middle");
+    try { await this.screens.drag(id, fromX, fromY, toX, toY, button); return { dragged: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法拖动电脑鼠标");
+    }
+  }
+
+  /** POST /v1/screens/:id/scroll — send a vertical/horizontal wheel delta at a monitor-local point. */
+  async scrollScreen(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.scroll !== "function") throw apiError("feature-unavailable", "Host 未启用远程滚动");
+    const id = requireString(screenId, "screenId", 32);
+    const x = body?.x; const y = body?.y;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x > 100000 || y > 100000) throw apiError("invalid-argument", "滚动坐标必须是显示器内的非负整数像素");
+    const deltaY = body?.deltaY === undefined ? 0 : body.deltaY;
+    const deltaX = body?.deltaX === undefined ? 0 : body.deltaX;
+    for (const value of [deltaY, deltaX]) {
+      if (!Number.isInteger(value) || Math.abs(value) > 12000) throw apiError("invalid-argument", "滚动距离必须是 -12000 到 12000 的整数");
+    }
+    if (deltaY === 0 && deltaX === 0) throw apiError("invalid-argument", "滚动距离不能为 0");
+    try { await this.screens.scroll(id, x, y, deltaY, deltaX); return { scrolled: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法滚动电脑页面");
     }
   }
 
