@@ -5,6 +5,8 @@
 | 记录 | 范围 |
 |---|---|
 | [Android 0.1.29 / Host 0.1.22 发布验证](release-0.1.29-2026-12-24.md) | 0.1.29 APK、0.1.22 点击/DPI Host 发布、npm 核验、桌面 profile 更新与线上点击验证 |
+| [Android 0.1.33 / Host 0.1.24 发布验证](release-0.1.33-2026-12-25.md) | 完整远程控制发布：0.1.33 APK、0.1.24 Host、npm/GitHub/桌面更新 |
+| [远程控制完整验证](remote-control-complete-2026-12-25.md) | 技术栈、闪烁/触控根因、触控拖动滚轮真实 Win32 指针事件、能力自动刷新、布局与验证 |
 | [Android 0.1.32 发布验证](release-0.1.32-2026-12-25.md) | 0.1.32 APK、语音/提醒发布记录与 GitHub Release 核验 |
 | [按住说话语音输入与提醒设置](remote-voice-reminders-2026-12-25.md) | 语音转写确认发送、上滑取消；提醒偏好持久化、运行结束/审批提醒；0.1.32 APK |
 | [Android 0.1.31 / Host 0.1.23 发布验证](release-0.1.31-2026-12-24.md) | 0.1.31 APK、0.1.23 手机输入法 Host 发布、npm 核验、桌面 profile 更新与真实 TextBox 输入验证 |

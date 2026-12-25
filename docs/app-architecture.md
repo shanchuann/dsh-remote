@@ -76,7 +76,15 @@ App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地�
 
 ## 远程屏幕
 
-项目页监听水平左滑手势（`activeOffsetX([-28, 999])`，仅连接 Host 时启用），进入 `/remote-display`。页面按设计稿使用 beUI Button/Menu：顶部为品牌与键盘/刷新/扫描/设置图标行；下方左侧「触控/仅查看」模式菜单、右侧显示器菜单（带主/副屏与分辨率描述）；中间远程画面；下方为铃铛（触感反馈）、刷新、居中拖拽条和「回到底部」；底部是「点按屏幕控制电脑」触控面板。页面先调用 `GET /v1/screens` 枚举显示器，选中屏幕后串行请求 `GET /v1/screens/:id/frame?seq=<n>`。画面采用双槽缓冲：只有隐藏槽加载完下一帧才切换 opacity，不再每秒清空/重载当前图片。点按画面由 `screenPointForTap` 映射为所选显示器的物理像素，调用 `POST /v1/screens/:id/click` 发送鼠标左键并显示触点反馈；`capabilities.screenInput` 未开启时自动为仅查看。 Host 插件用持久 PowerShell 工作进程在加载 WinForms 前设置 Per-Monitor DPI Awareness v2，使 `Screen.AllScreens` 返回所有显示器各自的物理像素边界（混用缩放时副屏不再偏移/放大），再用 `Graphics.CopyFromScreen` 抓取并按最长边 1600px 输出 JPEG；点击用 `SetCursorPos` + `mouse_event` 发送到屏幕局部坐标对应的物理位置。屏幕帧不落盘，卸载插件时释放工作进程。Windows 桌面锁定时返回 `stream-unavailable`，页面保留重试入口。 底部触控面板提供「按住说话」：按住调用现有本地语音模块 `startVoice()`，上滑超过 56dp 取消，松手 `stopVoice()` 得到转写文字，在可编辑气泡内核对后调用 `POST /v1/screens/:id/type` 发到电脑；系统状态离开前台或卸载页面会取消录音。铃铛按钮打开「需要我时提醒」底部抽屉，三开关（本轮回复完成/需要审批或确认/需要补充信息）持久化在 AsyncStorage；远程控制页前台检测到运行会话结束或新增审批时显示页面顶部提醒并触发触感反馈（补充信息提醒等待 Host 上报对应审批类型）。 顶部键盘图标在 Host 支持 `screenKeyboard` 时打开「手机输入法」beUI 面板：单行 TextInput + 发送按钮 + Tab/Esc/Enter/退格与方向键按钮；发送 `POST /type`，按键调用 `POST /key`。点击屏幕先聚焦目标窗口，输入只进入当前电脑焦点窗口。
+项目页监听水平左滑手势（`activeOffsetX([-28, 999])`，仅连接 Host 时启用），进入 `/remote-display`。远程控制页采用紧凑分组布局：顶部标题「远程控制」+刷新/重新检测/设置图标；其下左侧模式菜单（「触控 / 滚动 / 仅查看」）与右侧显示器菜单；中间 16:9 实时画面；画面下方状态行、三个带文字工具按钮（手机输入法 / 提醒设置 / 刷新画面）；最下方为内容自适应的触控/语音卡片，不再被 `flex-1` 撑出大片空白。所有按钮都有即时状态反馈或错误提示。
+
+`useIsFocused` 控制刷新轮询：上一帧加载完成后约 220ms 拉下一帧，5s 无响应自动重试，超时/失败保留旧帧；双槽各自保留 URI，仅隐藏槽指向下一帧，`Image` 设置 `fadeDuration={0}` 后加载完成即时切换，不淡入、不闪黑、不清空当前帧。进入页面/回到前台/SSE `open` 时调用 `refreshHost()`，在 Host 插件热更新或重启后无需重开 App 即获得新能力位；页面也总是先刷新 Host 再拉 `GET /v1/screens`。
+
+触控模式用一个全屏 `Pressable` 覆盖预览：`onPress` 映射并 `POST /click` 左键；500ms `onLongPress` 发送右键；移动超过 10dp 即进入拖动并在画面上绘制选区，松手时 `POST /drag`（Host 端按下→12 步插值移动→释放）。滚动模式下滑动以 34px/格累计，转换为 120 的整数倍 `deltaY`，调用 `POST /scroll`，Host 用 `MOUSEEVENTF_WHEEL` 发送滚轮。仅查看模式不挂手势层、不发送输入。Host 插件 0.1.24 新增 `screenPointer` 能力、`/drag`、`/scroll` 及对应测试。
+
+底部「手机输入法」打开紧凑输入卡片（文字发送 + Tab/Esc/Enter/退格/方向键）；「按住说话」复用本地语音模块 `startVoice()`/`stopVoice()`，上滑 56dp 取消，转写结果在可编辑气泡中核对后调用 `/type` 发送；离开前台、切换模式或卸载会取消录音。铃铛/「提醒设置」打开三开关抽屉（本轮回复完成 / 需要审批或确认 / 需要补充信息），本地持久化；远程控制页前台检测任务结束或新增审批时在顶部显示提醒并触感提示。
+
+Host 端持久 PowerShell 工作进程在服务构造时预热，在加载 WinForms 前设置 Per-Monitor DPI Awareness v2；`Graphics.CopyFromScreen` 按各显示器物理边界抓取，最长边 ≤1600px、JPEG 质量 68、不落盘。点击/拖动/滚动用 `SetCursorPos` + `mouse_event` 发到对应显示器局部像素；键盘用 `SendInput(KEYEVENTF_UNICODE)` 与 `keybd_event`。屏幕帧与动作均不落盘，插件卸载时释放工作进程；桌面锁定或抓取失败返回 `stream-unavailable`。
 
 队列 Dock 的多个排队项按 PC 交互折叠/展开：单个排队项直接显示一行；多个时显示「N 条排队消息」折叠条与上下箭头，展开后逐行显示，编辑期间禁止折叠。排队项内容单行显示、尾部省略；编辑、删除与引导使用与 PC 一致的图标。队列 Dock 比输入框窄并在视觉上贴合输入框上边缘；消息列表底部随 footer 高度收缩，确保排队条增长时内容整体上推，不被覆盖。
 

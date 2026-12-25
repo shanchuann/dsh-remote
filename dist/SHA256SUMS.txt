@@ -1,2 +1,2 @@
-74b70596207babda3eb90a0e3db00ee0af13e16b6608ec0baac4270dd8a9231b  dsh-remote-0.1.32-release.apk
-2dc67f426236df022b5d3fae0b7c16fed440476d8ec7f4668a452b80552ffecc  dsh-remote-harness-0.1.23.tgz
+6978aefee1d544b69ba5b2a1c7983a26a37d43bf92fa3f68754723d31e349ffd  dsh-remote-0.1.33-release.apk
+d4414c8d39cfee12f3c032eba74fcf64a9a7ac201008e889f16ee9d702914f31  dsh-remote-harness-0.1.24.tgz
