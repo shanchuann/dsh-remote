@@ -111,3 +111,5 @@ npm publish ./dist/dsh-remote-harness-0.1.16.tgz --access public --registry http
 Electron 独占管理的 desktop profile 不允许用 `dsh plugin --profile desktop add ...` 修改依赖，应使用桌面插件管理界面。不要仅手改依赖字符串：必须实际安装并核对运行版本。镜像源可能延迟同步，查不到新版本时优先使用 npm 官方源复核。
 
 2026-12-25 通过 `v0.1.24` 标签发布 DSH Remote 0.1.33 配套 Host 插件（远程拖动/滚动、`screenPointer`、`/drag`、`/scroll`、工作进程预热），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51754990170)（rerun 后）成功，npm 官方 registry 的 `latest` 已指向 0.1.24，`dist.shasum` 为 `7cb3ec00c532e8874e89b5d314d5c934adf093bc`，完整性 `sha512-Qb8qsEV5PaXVFFuXY5hw3kM79SmxPlSDuapQD3ZGCDalNycRnX2vIo2HLtLcLaoV13OUC7WrTJ7RSmKsGkWSJQ==`。
+
+2026-12-25 通过 `v0.1.25` 标签发布 DSH Remote 0.1.34 配套 Host 插件（远程访问文案迁移到内置 WireGuard、配对页/桌面设置显示 `wireguardConfigured` 状态），[发布运行记录](https://github.com/shanchuann/dsh-remote/actions/runs/51761479986) 成功，npm 官方 registry 的 `latest` 已指向 0.1.25，`dist.shasum` 为 `de715c9700196b951eed5be18d8fe6a6968138f2`，完整性 `sha512-IYYAaZmGruWc8706NqFVjdtvSuYxD5HP0r3WTBZ4Uzir1M2nAXhdDMSm1TOs6cVbzQmDXue9ay2aNdwTBI5ecQ==`。

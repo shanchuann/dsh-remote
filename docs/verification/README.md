@@ -5,6 +5,8 @@
 | 记录 | 范围 |
 |---|---|
 | [Android 0.1.29 / Host 0.1.22 发布验证](release-0.1.29-2026-12-24.md) | 0.1.29 APK、0.1.22 点击/DPI Host 发布、npm 核验、桌面 profile 更新与线上点击验证 |
+| [Android 0.1.34 / Host 0.1.25 文案迁移发布验证](release-0.1.34-2026-12-25.md) | Tailscale→内置 WireGuard 文案迁移发布：0.1.34 APK、0.1.25 Host、npm/GitHub/桌面更新 |
+| [远程访问文案迁移验证](remote-access-copy-2026-12-25.md) | App 连接/设置、Host 配对页/桌面设置、文档、测试与线上核验 |
 | [Android 0.1.33 / Host 0.1.24 发布验证](release-0.1.33-2026-12-25.md) | 完整远程控制发布：0.1.33 APK、0.1.24 Host、npm/GitHub/桌面更新 |
 | [远程控制完整验证](remote-control-complete-2026-12-25.md) | 技术栈、闪烁/触控根因、触控拖动滚轮真实 Win32 指针事件、能力自动刷新、布局与验证 |
 | [Android 0.1.32 发布验证](release-0.1.32-2026-12-25.md) | 0.1.32 APK、语音/提醒发布记录与 GitHub Release 核验 |

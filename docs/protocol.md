@@ -366,7 +366,7 @@ App 渲染以下子集，其他类型忽略（可折叠显示）：
 4. **乐观消息**：发送后立即显示用户气泡（`pending` 状态），收到 `user/message`（同 `requestId` 或文本匹配）后转正；失败显示重试。运行中发送默认 `queue`；`session.state.queue` 出现同一 `requestId` 后由 Queue Dock 接管该行，不再重复显示乐观气泡。
 5. **审批**：收到 `approval.request` 时用 beUI `MorphingModal` 在屏幕顶部弹出（「等待审批」、工具与理由、拒绝 / 允许一次），回答后立即关闭并显示结果；底部输入区不被审批卡替换。
 6. **停止 / 队列**：`running` 且输入框为空时右下角是停止按钮；有文字/附件时变成发送按钮，点击按 `queue` 发送，清空后恢复停止。模型运行状态（鲸鱼尾巴 + 用时）固定在输入框上方（队列 Dock 之上）；排队行右侧提供编辑、删除、引导图标按钮：编辑只含文本的队列项，删除调用 `remove` 撤销排队，引导立即 `steer` 到当前轮。
-7. **内置 WireGuard**：Host 支持且 App 内置隧道时，设置页可「连接 VPN」。首次调用 Android `VpnService` 授权，私钥存手机 SecureStore，只上传公钥；连接后客户端切到 `http://<hostAddress>:<原端口>`，断开时尝试回到原地址。无此能力/旧插件或非 Android 安装包不显示可用入口。
+7. **内置 WireGuard**：Host 支持且 App 内置隧道时，设置页可「连接内置 VPN」。首次调用 Android `VpnService` 授权，私钥存手机 SecureStore，只上传公钥；连接后客户端切到 `http://<hostAddress>:<原端口>`，断开时尝试回到原地址。无此能力/旧插件或非 Android 安装包不显示可用入口。
 8. **安全**：token 存 `expo-secure-store`；明文 HTTP 仅限局域网；设置页显示当前 Host 并支持“断开/重新配对”。
 
 ## 7. 版本与兼容
