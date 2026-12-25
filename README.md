@@ -18,7 +18,7 @@ DSH Remote 是 DeepSeek Harness 的 Android 客户端。手机可通过局域网
 
 ## 界面示例
 
-以下截图来自 Android 实机，展示了连接、项目、对话、远程控制与设置页面。截图中的项目名称、路径、会话内容、地址与设备状态均为使用示例。
+以下六张截图来自 Android 实机，分别展示连接、项目、对话、远程控制、设置，以及对话生成与排队输入状态。截图中的项目名称、路径、会话内容、地址与设备状态均为使用示例。
 
 <table>
   <tr>
@@ -31,20 +31,23 @@ DSH Remote 是 DeepSeek Harness 的 Android 客户端。手机可通过局域网
     <td align="center">项目与会话</td>
     <td align="center">对话与任务进度</td>
   </tr>
-</table>
-
-<table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/remote-control.jpg" width="230" alt="远程控制页：模式与显示器菜单、Windows 桌面预览、点击状态、手机输入法、提醒设置与刷新按钮、按住说话" /></td>
-    <td width="50%"><img src="docs/screenshots/settings.jpg" width="230" alt="设置页：连接状态与刷新、远程访问、本地语音模型与 Host 信息" /></td>
+    <td width="33%"><img src="docs/screenshots/remote-control.jpg" width="230" alt="远程控制页：模式与显示器菜单、Windows 桌面预览、点击状态、手机输入法、提醒设置与刷新按钮、按住说话" /></td>
+    <td width="33%"><img src="docs/screenshots/settings.jpg" width="230" alt="设置页：连接状态与刷新、远程访问、本地语音模型与 Host 信息" /></td>
+    <td width="33%"><img src="docs/screenshots/chat-running.jpg" width="230" alt="对话生成中：展开的思考过程、会话中的示例图片、排队输入占位与停止按钮" /></td>
   </tr>
   <tr>
     <td align="center">远程控制</td>
     <td align="center">设置与连接状态</td>
+    <td align="center">对话生成与排队输入</td>
   </tr>
 </table>
 
-设置页截图采集自 Android 0.1.33。0.1.34 起，该页远程访问卡片已更名为「远程访问（内置 WireGuard）」，状态与按钮文案为「内置 VPN 已连接」「断开内置 VPN」；其余界面与当前版本一致。各页面的操作说明见[界面示例](docs/screenshots.md)。
+设置页截图采集自 Android 0.1.33。0.1.34 起，该页远程访问卡片已更名为「远程访问（内置 WireGuard）」，状态与按钮文案为「内置 VPN 已连接」「断开内置 VPN」；其余界面与当前版本一致。
+
+「对话生成与排队输入」截图展示生成过程中的思考过程、底部生成状态、排队消息输入占位与停止按钮；消息中嵌入的图片为用户提交的示例对话内容。
+
+各页面的操作说明见[界面示例](docs/screenshots.md)。
 
 ## 功能概览
 
