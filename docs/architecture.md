@@ -2,7 +2,7 @@
 
 ## 目标
 
-Android App 通过局域网或 Tailscale 连接正在运行的 DeepSeek Harness，查看项目与会话、发送消息、接收流式回复并处理工具审批。Host 插件提供 HTTP/JSON 和 SSE 接口；Tailscale 连接由操作系统客户端管理，插件不启动公网隧道。
+Android App 通过局域网或内置 WireGuard 私网连接正在运行的 DeepSeek Harness，查看项目与会话、发送消息、接收流式回复、处理工具审批与远程控制。Host 插件提供 HTTP/JSON 与 SSE；异地访问使用自建 WireGuard 控制面与 App 内置隧道，Windows Host 使用官方 WireGuard 隧道服务。
 
 ## 总览
 
@@ -12,12 +12,12 @@ Android App 通过局域网或 Tailscale 连接正在运行的 DeepSeek Harness�
 │    └─ DSH Host 进程（Cordis 插件树：sessions / agents / sessionController ...）   │
 │         └─ @dsh-remote 插件（本仓库 plugin/）                                     │
 │              ├─ DshBridge     ← 进程内直调 sessionController + agent 事件          │
-│              ├─ HTTP 服务      ← 0.0.0.0:8790（LAN / Tailscale）                 │
+│              ├─ HTTP 服务      ← 0.0.0.0:8790（LAN / 内置 WireGuard 私网）        │
 │              ├─ SSE Hub       ← /v1/events，事件多路复用                          │
 │              ├─ 配对/鉴权      ← 6 位码 + 设备 token（SHA-256 存储）               │
 │              └─ /pair 页面     ← 仅 loopback，显示二维码/配对码                   │
 └──────────────────────────────────────────────────────────────────────────────────┘
-                                   ▲  LAN / Tailscale HTTP + SSE (JSON)
+                                   ▲  LAN / 内置 WireGuard 私网 · HTTP + SSE (JSON)
                                    │  Bearer token
 ┌─────────────────────────── 手机 (Android) ───────────────────────────────────────┐
 │  DSH Remote（React Native / Expo，app/）                                         │
@@ -52,10 +52,10 @@ DSH 的审批是 **agent 作用域的 waterfall**（`approval/request`）。插�
 （用户 profile 若默认 `approval: never`，审批不会出现；该能力为可选。）
 
 ### 3. 安全模型
-- 默认监听 `0.0.0.0:8790`，接受局域网及 Tailscale 网卡请求，实际可达范围由系统网络与防火墙决定；配对码为六位数字，有效期十分钟，连续失败锁定，成功后轮换；
+- 默认监听 `0.0.0.0:8790`，接受局域网及内置 WireGuard 私网请求，实际可达范围由系统网络与防火墙决定；配对码为六位数字，有效期十分钟，连续失败锁定，成功后轮换；
 - 设备 token 随机 32 字节，Host 只存 SHA-256；每设备可单独撤销；
 - `/pair` 页面只允许 loopback；
-- 局域网使用 HTTP；远程访问使用系统 Tailscale 加密网络，Host 自动发现 Tailscale IPv4，二维码优先使用物理局域网地址，并把 Tailscale 地址作为备用；局域网不可达时 App 自动回退到 Tailscale。
+- 局域网使用 HTTP；异地访问使用内置 WireGuard 私网：Host 与每台手机各自生成密钥，只向自建控制面登记公钥，隧道只路由分配的私网网段。首次在同一局域网扫码配对，之后在手机设置页「远程访问（内置 WireGuard）」开启内置 VPN；旧 `tailscaleUrl` 字段仅作兼容保留。
 
 ### 4. 版本兼容
 - 协议带 `protocol: 1`，`/v1/health` 与 SSE `hello` 都返回；未知事件/字段必须忽略；
@@ -88,7 +88,7 @@ Host 插件通过 `dsh.bundle` 声明组合包，通过 `dsh.client` 向桌面�
 
 - App 支持文字、图片及 Android 本地语音转文字；语音识别在手机完成，再将文字草稿发送至 Host；
 - v1 未做用户问题（`ask_user_question`）的手机端回答面板，审批已支持；
-- 不内置 VPN 或公网隧道进程管理；远程连接依赖电脑和手机已连接 Tailscale；多设备同时连接受支持（各自独立 token），但每设备一条 SSE；
+- 内置 WireGuard 远程访问目前要求 Windows Host + 已安装官方 WireGuard for Windows + Android 内置模块；多设备同时连接受支持（各自独立 token），但每设备一条 SSE；
 - 会话列表的 `lastMessage` 暂为 null（Host 列表行不含最近消息文本，后续可按需读取投影）；
 - 项目分组、子智能体、任务面板及文件与图片预览已接入；完整文件编辑、Git 操作、会话搜索与推送通知未提供。
 

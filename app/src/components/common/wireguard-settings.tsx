@@ -51,8 +51,8 @@ export function WireGuardSettings() {
   }, [hostId]));
 
   const connect = useCallback(async () => {
-    if (!wireGuardSupported) { setError('当前安装包不支持内置 WireGuard VPN'); return; }
-    if (!hostId || !enabled) { setError('当前 Host 未启用动态 WireGuard 服务'); return; }
+    if (!wireGuardSupported) { setError('当前安装包不支持内置 VPN'); return; }
+    if (!hostId || !enabled) { setError('电脑端尚未启用内置 WireGuard 远程访问'); return; }
     setBusy(true);
     setError(undefined);
     try {
@@ -62,7 +62,7 @@ export function WireGuardSettings() {
       const keys = await loadOrCreateWireGuardKeyPair(hostId);
       let peer = profile?.peer ? normalizeWireGuardPeer(profile.peer) : null;
       if (!peer) peer = await actions.requestWireGuardPeer(keys.publicKey, host?.name);
-      if (!peer) throw new Error('Host 返回的 WireGuard 配置无效');
+      if (!peer) throw new Error('电脑端返回的内置 VPN 配置无效');
       const configText = buildWireGuardConfigText(keys.privateKey, peer);
       const granted = await prepareEmbeddedWireGuard();
       if (!granted) throw new Error('需要在系统提示中允许 VPN 连接');
@@ -77,7 +77,7 @@ export function WireGuardSettings() {
         try {
           await actions.switchBaseUrl(vpnBaseUrl, directBaseUrl);
         } catch (switchError) {
-          throw new Error('VPN 已建立，但无法通过私网连接 Host：' + lastLine(switchError));
+          throw new Error('内置 VPN 已连接，但无法通过私网访问电脑：' + lastLine(switchError));
         }
       }
     } catch (cause) {
@@ -95,7 +95,7 @@ export function WireGuardSettings() {
       await disconnectEmbeddedWireGuard();
       if (profile && connection.baseUrl === profile.vpnBaseUrl) {
         try { await actions.switchBaseUrl(profile.directBaseUrl); }
-        catch { setError('VPN 已断开；当前不在原局域网/Tailscale，重新连接 VPN 后才能访问 Host'); }
+        catch { setError('内置 VPN 已断开；当前不在原局域网，重新连接内置 VPN 后才能访问电脑'); }
       }
     } finally { setBusy(false); }
   }, [actions, connection.baseUrl, profile]);
@@ -107,33 +107,33 @@ export function WireGuardSettings() {
       await disconnectEmbeddedWireGuard();
       if (profile && connection.baseUrl === profile.vpnBaseUrl) {
         try { await actions.switchBaseUrl(profile.directBaseUrl); }
-        catch { setError('VPN 配置已清除；原连接地址当前不可达，请重新配对'); }
+        catch { setError('内置 VPN 配置已清除；原连接地址当前不可达，请重新配对'); }
       }
       await clearWireGuardProfile(hostId);
     } finally { setBusy(false); }
   }, [actions, connection.baseUrl, hostId, profile]);
 
   return (
-    <SectionCard title="WireGuard 私网">
+    <SectionCard title="远程访问（内置 WireGuard）">
       {!wireGuardSupported ? (
         <Text className="py-1 text-sm leading-5 text-muted">当前安装包不支持内置 VPN（需要新版 Android APK）。</Text>
       ) : !enabled ? (
-        <Text className="py-1 text-sm leading-5 text-muted">当前 Host 未启用动态 WireGuard 服务。更新并配置 Host 插件后重新配对即可使用。</Text>
+        <Text className="py-1 text-sm leading-5 text-muted">电脑端尚未启用内置 WireGuard 远程访问。请更新并配置电脑端 Host 插件后重新配对。</Text>
       ) : (
         <View className="gap-3 py-1">
           <View className="flex-row items-center gap-2">
             <View className={'h-2 w-2 rounded-full ' + (active ? 'bg-success' : phase === 'error' ? 'bg-destructive' : 'bg-muted')} />
             <Text className="text-sm font-medium text-foreground">
-              {active ? 'VPN 已连接' : busy || phase === 'preparing' || phase === 'connecting' ? '正在连接 VPN…' : 'VPN 未连接'}
+              {active ? '内置 VPN 已连接' : busy || phase === 'preparing' || phase === 'connecting' ? '正在连接内置 VPN…' : '内置 VPN 未连接'}
             </Text>
             {profile ? <Text className="ml-auto text-xs text-muted">{profile.peer.address}</Text> : null}
           </View>
           <Text className="text-xs leading-5 text-muted">
-            连接后使用独立密钥和私网地址访问这台 Host；不会接管普通上网流量。首次连接需要允许 Android 的 VPN 授权。
+            连接后可在异地通过独立密钥和私网地址访问这台电脑；不会接管普通上网流量。首次连接需要允许 Android 的 VPN 授权。
           </Text>
           {profile ? (
             <Text className="text-xs leading-5 text-muted">
-              Host 私网地址：{profile.peer.hostAddress} · 网络 {profile.peer.allowedIps.join('、')}
+              电脑私网地址：{profile.peer.hostAddress} · 网段 {profile.peer.allowedIps.join('、')}
             </Text>
           ) : null}
           {error || nativeError ? (
@@ -141,9 +141,9 @@ export function WireGuardSettings() {
           ) : null}
           <View className="gap-2">
             {active ? (
-              <AppButton variant="secondary" loading={busy} disabled={busy} onPress={() => void disconnect()}>断开 VPN</AppButton>
+              <AppButton variant="secondary" loading={busy} disabled={busy} onPress={() => void disconnect()}>断开内置 VPN</AppButton>
             ) : (
-              <AppButton loading={busy} disabled={busy || !enabled} onPress={() => void connect()}>连接 VPN</AppButton>
+              <AppButton loading={busy} disabled={busy || !enabled} onPress={() => void connect()}>连接内置 VPN</AppButton>
             )}
             {profile && !active ? (
               <AppButton variant="ghost" disabled={busy} onPress={() => void forget()}>忘记此 VPN 配置</AppButton>

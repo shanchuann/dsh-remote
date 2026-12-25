@@ -1,7 +1,7 @@
 /* DSH Remote — Settings → 远程控制 client section.
  *
  * Hand-written bundle in the DSH client module format. It renders the pairing
- * QR/code, LAN + Tailscale addresses, and paired devices from the Host route
+ * QR/code, LAN addresses, built-in WireGuard remote access and paired devices from the Host route
  * GET /dsh-remote/state (same origin as the DSH Web UI). Polls every 4s so a
  * rotated pairing code and detected addresses show up without manual refresh.
  */
@@ -199,7 +199,7 @@ window.__ModuleLoader__.load({
       var now = data.serverTime + (Date.now() - loadedAtRef.current);
       var remaining = Math.max(0, Math.round((data.pairing.expiresAt - now) / 1000));
       var lanQr = qrDataUri(data.qrSvg);
-      var primaryAddress = (data.addresses[0] && data.addresses[0].url) || data.tailscaleUrl || "";
+      var primaryAddress = (data.addresses[0] && data.addresses[0].url) || "";
       var latestDevices = data.devices.slice().sort(function (left, right) {
         return (right.lastSeenAt || right.createdAt || 0) - (left.lastSeenAt || left.createdAt || 0);
       }).slice(0, 5);
@@ -230,13 +230,13 @@ window.__ModuleLoader__.load({
                 h(Button, { primary: true, onClick: function () { void copyText(data.pairing.code, "配对码"); } }, copied === "配对码" ? "已复制配对码" : "复制配对码"),
                 h(Button, { disabled: !primaryAddress, onClick: function () { void copyText(primaryAddress, "Host 地址"); } }, copied === "Host 地址" ? "已复制地址" : "复制 Host 地址"),
               ),
-              h(Muted, null, "局域网优先直连，局域网不可达时自动尝试 Tailscale 备用地址。远程访问请先连接 Tailscale。"),
+              h(Muted, null, "同一局域网可直接连接；异地远程访问请配对后在手机「设置 → 远程访问（内置 WireGuard）」开启内置 VPN。"),
             ),
           ),
         ),
 
         h(Card, null,
-          h("div", { className: "remote-section-heading" }, h("h3", null, "Host 地址"), h(Muted, null, "局域网 / Tailscale")),
+          h("div", { className: "remote-section-heading" }, h("h3", null, "Host 地址"), h(Muted, null, "局域网地址")),
           data.addresses.length === 0
             ? h(Muted, null, "暂无可用网卡地址")
             : data.addresses.map(function (entry) {
@@ -250,19 +250,13 @@ window.__ModuleLoader__.load({
         ),
 
         h(Card, null,
-          h("h3", null, "Tailscale 远程连接"),
-          data.tailscaleUrl
-            ? h("div", null,
-                h("div", { className: "remote-copy-row" },
-                  h("code", { className: "remote-address" }, data.tailscaleUrl),
-                  h(Button, { onClick: function () { void copyText(data.tailscaleUrl, "Tailscale 地址"); } }, copied === "Tailscale 地址" ? "已复制地址" : "复制 Tailscale 地址"),
-                ),
-                h("div", { className: "remote-tips" },
-                h(Muted, null, "已写入上方二维码。局域网可用时优先直连，局域网不可达时 App 自动尝试此 Tailscale 地址；手机与电脑需加入同一 Tailscale 网络，且允许访问此端口。"),
-                h(Muted, null, "使用 IP 地址不需要开启 Tailscale DNS。若浏览器能访问而 App 超时，请检查 App 分流是否允许 DSH Remote 使用 Tailscale。"),
-                ),
-              )
-            : h(Muted, null, "未检测到 Tailscale IPv4 地址。请在电脑和手机安装并连接 Tailscale，然后刷新；也可手动输入电脑的 Tailscale 地址。"),
+          h("h3", null, "远程访问（内置 WireGuard）"),
+          h("div", { className: "remote-tips" },
+            h(Muted, null, data.wireguardConfigured === true
+              ? "电脑端已启用内置 WireGuard 远程访问服务。"
+              : "电脑端尚未启用内置 WireGuard 远程访问服务；请先配置 Host 插件的远程访问控制面。"),
+            h(Muted, null, "首次请在同一局域网扫码配对，然后在手机「设置 → 远程访问（内置 WireGuard）」点击「连接内置 VPN」。连接后通过独立私网地址访问电脑，不接管普通上网流量；每台设备使用独立密钥，可随时在电脑端撤销。"),
+          ),
         ),
 
         h(Card, null,

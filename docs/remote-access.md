@@ -1,71 +1,67 @@
-# 远程访问：Tailscale
+# 远程访问：内置 WireGuard
 
-DSH Remote 通过局域网直连或 Tailscale 访问电脑上的 DSH。远程访问使用 Tailscale，插件不再管理 Cloudflare 隧道或静态公网地址。
+DSH Remote 通过**局域网直连**或**内置 WireGuard 私网**访问电脑上的 DSH 与远程控制。异地访问不再要求手机和电脑加入第三方 VPN 网络；App 内置 Android VPN / WireGuard 隧道，Windows Host 使用官方 WireGuard 隧道服务，由自建控制面为每台设备和每台 Host 分配密钥与私网地址。
 
-## 首次连接
+## 工作方式
 
-1. 电脑和手机都安装 [Tailscale](https://tailscale.com/download)，加入同一 tailnet，确认两端处于 Connected。tailnet 的访问策略需允许手机访问电脑的 TCP 8790。
-2. 保持电脑上的 DSH 运行，安装本项目新版 Host 插件。默认监听 `0.0.0.0:8790`，同时接受局域网和 Tailscale 网卡请求。
-3. 打开 **DSH → 设置 → 远程控制**，或在电脑访问 <http://127.0.0.1:8790/pair>。
-4. 页面显示电脑的 Tailscale 地址。二维码优先使用可识别的物理局域网地址，并携带 Tailscale 备用地址；手机先尝试局域网直连，局域网不可达（网络错误或超时）时再自动尝试 Tailscale。没有可用局域网地址时直接使用 Tailscale。
-5. 手机保持 Tailscale 已连接，打开 DSH Remote 扫码。也可手动填写 `http://<电脑的 Tailscale IPv4>:8790` 和页面上的当前六位配对码。Host 地址只填到端口，不加 `/pair` 或 `/v1/health`。
-6. 关闭手机 Wi-Fi，使用移动数据打开会话、发送消息，并确认流式回复与重连。
+- **控制面**（`vpn-server/`，部署在公网 HTTPS 域名后）：管理 Host 与设备的公钥；为每个 Host 网络分配 `10.67.x.y/28` 私网，为每台手机分配独立 `/32`；调用 `wg set` 增删 peer。
+- **数据面**：服务器上的 WireGuard `wg0`（UDP 51820）。Host 与手机都作为 peer 连接服务器，在 `10.67.0.0/16` 私网内通信；Host 隧道带 `PersistentKeepalive = 25`，可在 NAT / 移动网络后保持可达。
+- **Host 插件**：配置 `vpnControlUrl`（及可选的 `vpnEnrollToken`）后自动在 Host 本机生成 X25519 密钥，只上传公钥；Windows 首次运行会安装并启动 `WireGuardTunnel$dshwg` 服务，`AllowedIPs` 仅包含分配的私网网段。
+- **Android App**：使用内置原生 WireGuard 模块。每台手机在本机生成 X25519 密钥，私钥保存于 SecureStore，仅通过 `POST /v1/vpn/peers` 上传公钥。首次连接弹出 Android VPN 授权，不接管普通上网流量。
+- **协议兼容**：`tailscaleUrl` / 二维码 `alt` 等旧字段暂保留用于旧客户端兼容，但当前界面与文档以局域网直连和内置 WireGuard 为准。
 
-Windows 可用 `tailscale ip -4` 查看电脑地址；若命令不在 PATH，在 Tailscale 界面查看。不要填写手机自身的 Tailscale 地址。
+## 首次配对与开启远程访问
 
-<img src="screenshots/connect.png" width="280" alt="Android 连接页：填写电脑 Host 地址和六位配对码，或扫描二维码" />
+1. **准备电脑端**：Windows 电脑安装官方 [WireGuard for Windows](https://www.wireguard.com/install/)。Host 插件版本 ≥ 0.1.20（当前版本见 npm），在 Host 插件配置中设置 `vpnControlUrl` 和 `vpnEnrollToken`（若控制面启用了注册令牌）。部署控制面见 [vpn-server/README.md](../vpn-server/README.md)。
+2. **同一局域网配对**：手机与电脑连接同一 Wi-Fi。电脑打开「设置 → 远程控制」显示二维码与配对码；手机 App 扫描二维码，或填写 `http://<电脑局域网 IP>:8790` 与六位配对码。
+3. **手机开启内置 VPN**：打开 App「设置 → 远程访问（内置 WireGuard）」；状态应显示「电脑端已启用内置 WireGuard 远程访问服务」。点击「连接内置 VPN」，首次按 Android 系统提示允许 VPN 授权。
+4. **确认连接**：连接成功后状态显示「内置 VPN 已连接」，App 自动切换到 `http://<电脑私网地址>:<原端口>`（例如 `http://10.67.0.18:8790`）。之后离开局域网仍可继续聊天、审批与远程控制。
+5. 在 App 中「断开内置 VPN」会断开隧道并尝试切回原局域网地址；「忘记此 VPN 配置」会清理该 Host 的本机密钥与配置，下次连接重新注册。
 
-图中“公网连接”为旧版界面文案。当前跨网络连接使用 Tailscale；更多页面见[界面示例](screenshots.md)。
+电脑端配对页面的「远程访问（内置 WireGuard）」卡片会显示是否已启用该服务。
 
-插件从系统网卡读取地址，识别具有 `100.64.0.0/10` 地址、名称含 Tailscale 的网卡，以及符合该地址范围的 macOS `utunN` 网卡。其他 VPN 若共用此地址范围及网卡名称，需要核对实际归属。未检测到地址时，可在 App 手动填写电脑 Tailscale IPv4。插件不调用外部 CLI，也不预设某台电脑的 IP。
+## Host 插件配置
 
-未安装 Tailscale 时仍可在同一 Wi-Fi 下用局域网地址连接。插件发现网卡不等同于证明手机到 Host 的端口可达。
-
-## Host 配置
-
-Tailscale 无需专门的插件配置，保留默认监听即可：
+在启用插件的 profile 中配置示例：
 
 ```yaml
 - id: dsh-remote
   config:
     port: 8790
     host: "0.0.0.0"
+    vpnControlUrl: "https://vpn.example.com/dsh-vpn-api"
+    vpnEnrollToken: "<与服务器 DSH_WG_ENROLL_TOKEN 相同>"
 ```
 
-不要绑定 `127.0.0.1`，否则手机无法访问。电脑防火墙应允许来自所需 Tailscale 设备的 TCP 8790 入站。无需路由器端口转发、公开域名或 Tailscale Funnel。
+- `vpnControlUrl`：控制面 HTTPS API 地址（反向代理后的路径可带前缀）。
+- `vpnEnrollToken`：可选；公网部署应与服务器 `DSH_WG_ENROLL_TOKEN` 一致。未设置时只适合内网调试。
+- Host 私钥与网络信息保存在插件数据目录 `vpn.json`，不要手动复制或外传。
 
-Tailscale 在系统层加密网络流量，插件仍使用 HTTP + JSON + SSE，配对码、独立设备 token 和 DSH 工具审批保持有效。
+自建控制面、WireGuard `wg0`、systemd 与 Nginx 示例详见 [vpn-server/README.md](../vpn-server/README.md)。控制面只开 TCP 443（HTTPS API）与 UDP 51820（WireGuard）；不要把控制服务端口或 8790 直接暴露到公网。
 
-## 从旧公网隧道迁移
+## 手机端排查
 
-1. 从启用插件的 profile `cordis.patch.yml` 中删除 `cloudflare` 配置块和 `publicUrl`。
-2. 安装 Host 插件 0.1.16 或后续版本。先确认 npm 官方源提供所需版本，再在“DSH → 插件 → 添加插件 → 安装第三方插件”中输入包名和版本。若尚未发布，可在仓库根目录运行 `npm pack ./plugin --pack-destination ./dist`，改用生成的 `.tgz` 绝对路径安装。Electron 管理的 `desktop` profile 应通过桌面插件页修改。支持热加载时安装后生效，否则按界面提示重启。残留旧配置不会再启动隧道或写入二维码。
-3. 如果此前通过外部脚本或 Windows 服务启动过 cloudflared，需要停用对应脚本或服务；新版插件不会管理这些外部进程。
-4. 手机打开 **设置 → 重新配对**，用电脑 Tailscale 地址和新配对码连接。App 已保存的旧公网地址不会自动改写。
-5. 检查 `/v1/health` 中 `tailscaleUrl` 是否是电脑的地址；新版响应不再发布 `publicUrl` 或 `tunnel` 字段。
-
-只修改仓库源码不会更新已经安装的插件或 APK。需按 README 的安装方式更新插件；手机连接能力兼容现有协议 v1，连接页提示变化需要新 App 构建。
-
-离线安装不参与 DSH 的 npm 版本检测。发布后切换为 npm 包名安装，后续即可通过插件页更新，详见 [npm 发布与迁移](publishing-npm.md)。
-
-## 连接超时排查
-
-先在手机浏览器打开：
-
-```text
-http://<电脑的 Tailscale IPv4>:8790/v1/health
-```
-
-| 现象 | 检查方法 |
+| 现象 | 检查/处理 |
 |---|---|
-| 浏览器返回 `"ok": true`，App 超时 | 核对 App 使用相同的 IP、`http://` 和端口；通过重新配对替换旧地址，并检查 Tailscale 应用分流是否允许 DSH Remote 走 VPN。必要时关闭 App 后重新打开。 |
-| 浏览器也超时 | 检查 DSH 是否运行、电脑是否休眠、Host 是否监听 8790，以及系统防火墙、Tailscale 入站开关和 tailnet 访问策略。设备在线不代表应用端口可达。 |
-| 配对码错误或过期 | 在电脑页面读取当前配对码。配对成功后，原配对码失效。 |
-| 不确定是否需要 DNS | 直接使用 Tailscale IP 时无需启用 DNS；使用 MagicDNS 设备名时才需要域名解析。 |
-| 切换网络后断线 | 确认手机 Tailscale 保持连接后重试，App 会先尝试保存的局域网地址，不可达时自动回退到保存的 Tailscale 备用地址；恢复期间可点“取消”返回连接页重新扫码。 |
+| 设置页提示「电脑端尚未启用内置 WireGuard 远程访问」 | 确认 Host 插件已配置 `vpnControlUrl` 并运行成功；刷新设置页/重新配对；旧插件需升级。 |
+| 连接提示未安装 WireGuard for Windows | 在电脑安装官方 WireGuard for Windows，然后重试。 |
+| 首次连接迟迟无响应或提示需要管理员授权 | 允许 Windows UAC 一次，让插件安装并启动 `WireGuardTunnel$dshwg` 服务；可在「服务」中确认其 Running。 |
+| 提示需要在系统提示中允许 VPN 连接 | 重新点击连接，并在 Android 系统弹窗选择允许；若此前拒绝，到系统应用 VPN 设置中允许或重装 App 后重试。 |
+| 局域网能连，离开 Wi-Fi 断线 | 到 App 设置页确认已点「连接内置 VPN」且显示已连接；电脑 Host 隧道需保持运行、控制面 `wg0` 正常。 |
+| 断开 VPN 后提示当前不在原局域网 | 属于预期：断开后 App 会切回保存的局域网地址；此时仅局域网可用，重新连接内置 VPN 即可远程访问。 |
+| 已撤销某台设备 | Host 删除设备 token 并同步吊销其 WireGuard peer；该手机需重新配对。 |
+| 需要确认电脑 tunnel 状态 | Windows 运行 `Get-Service 'WireGuardTunnel$dshwg'`；状态 Running 表示 Host 隧道服务已启动。 |
 
-官方说明：[设备连接](https://tailscale.com/docs/how-to/connect-to-devices)、[Android App 分流](https://tailscale.com/docs/features/client/android-app-split-tunneling)。
+## 安全与限制
 
-## 访问管理
+- 每台手机与 Host 使用独立密钥；手机私钥永不离开手机，Host 私钥仅保存在电脑本机，控制面不保存任何私钥。
+- 同一 Host 的不同手机获得独立 `/32`，不同 Host 网络分配独立 `/28` 隔离；最多 12 台设备/网络（控制面限制）。
+- WireGuard 隧道只接管分配的私网网段，不接管手机其他上网流量；局域网 HTTP 仅应用于可信 Wi-Fi。
+- 插件仍有 DSH 宿主进程权限；安装来源应可信，及时在电脑端撤销不用的设备。
+- 目前内置 VPN 需要 **Windows Host + 官方 WireGuard for Windows + Android 内置模块**；其他 Host 平台与非 Android 构建不显示可用入口。
 
-仅将可信设备加入 tailnet，按需限制 TCP 8790 访问，并在 DSH Remote 设置中撤销不用的设备。局域网 HTTP 仅用于可信网络，不要把 8790 暴露到公网。电脑仍需保持 DSH 运行，Tailscale 不替代应用的工具审批或设备认证。
+## 从旧方案迁移
+
+- **旧 Tailscale 配置**：无需继续为 DSH Remote 配置 Tailscale。升级 Host 插件与 App 后按上面步骤在同一局域网重新配对，再到设置页连接内置 VPN。旧 App/旧插件可能仍使用 `tailscaleUrl` 字段，协议层暂时保留以兼容。
+- **旧 Cloudflare / 静态公网隧道**：`cloudflare`、`publicUrl` 配置已忽略，不再发布公网地址；请移除旧隧道并停用外部进程。不要把 8790 直接端口转发到公网。
+- 迁移后可在电脑配对页确认「电脑端已启用内置 WireGuard 远程访问服务」，在手机设置页确认「内置 VPN 已连接」。

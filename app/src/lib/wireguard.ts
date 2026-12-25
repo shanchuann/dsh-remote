@@ -24,7 +24,7 @@ export interface WireGuardProfile {
   peer: WireGuardPeer;
   /** Host URL obtained after the tunnel is up, e.g. http://10.67.0.18:8790 */
   vpnBaseUrl: string;
-  /** The paired LAN/Tailscale URL used before switching to the tunnel. */
+  /** The paired LAN (or legacy fallback) URL used before switching to the tunnel. */
   directBaseUrl: string;
   createdAt: number;
 }

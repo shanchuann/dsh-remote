@@ -1,7 +1,7 @@
 {
   "name": "dsh-remote-harness",
-  "version": "0.1.24",
-  "description": "LAN and Tailscale remote access for DeepSeek Harness: QR pairing, device tokens, REST + SSE bridge for the DSH Remote Android app. Zero runtime dependencies.",
+  "version": "0.1.25",
+  "description": "LAN and built-in WireGuard remote access for DeepSeek Harness: QR pairing, device tokens, REST + SSE bridge for the DSH Remote Android app. Zero runtime dependencies.",
   "type": "module",
   "license": "MIT",
   "author": {

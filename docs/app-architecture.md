@@ -39,9 +39,9 @@ flowchart TD
 
 ## 连接与持久化
 
-App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地址和备用地址；Host 优先提供物理局域网地址，并把 Tailscale IPv4 作为备用。网络配置及排查见[远程访问](remote-access.md)。
+App 支持手动填写 Host 地址或扫描二维码。首次配对使用局域网地址；异地访问通过设置页的「远程访问（内置 WireGuard）」一键建立内置 VPN。二维码的旧备用地址字段仅作兼容，当前远程方案与界面文案均以内置 WireGuard 为准。网络配置及排查见[远程访问](remote-access.md)。
 
-设备 token 保存在 SecureStore，地址、备用地址与设备显示信息保存在本地持久化存储中。App 启动时恢复已保存的连接，先尝试主地址，网络错误或超时后再尝试备用地址；恢复过程可取消，取消后的迟到响应会被忽略。SSE 保活期间切换到后台或短暂空闲不触发重连；客户端空闲看门狗固定 60s，只有连续一分钟没收到任何数据（含 15s 心跳）才丢弃连接并退避重连。回到前台时若 SSE 仍存活，`resume()` 直接复用现有连接，不做额外 health/host 请求，也不重新打开会话；只有流已断开才立即 `connectEvents()`，打开后保留当前事件并重新 `open` 同步快照。
+设备 token 保存在 SecureStore，地址、备用地址与设备显示信息保存在本地持久化存储中。App 启动时恢复已保存的连接，先尝试主地址，网络错误或超时后再尝试备用地址；恢复过程可取消，取消后的迟到响应会被忽略。SSE 保活期间切换到后台或短暂空闲不触发重连；客户端空闲看门狗固定 60s，只有连续一分钟没收到任何数据（含 15s 心跳）才丢弃连接并退避重连。回到前台时若 SSE 仍存活，`resume()` 复用会话订阅，只轻量刷新一次 Host 属性以更新能力位，不重新打开会话或重置快照；只有流已断开才立即 `connectEvents()`，打开后保留当前事件并重新 `open` 同步快照。SSE `open` 同样刷新 Host 能力，电脑端插件热更新后无需重启 App。
 
 认证失效时应进入重新配对流程。切换 Host 或会话后，旧订阅和迟到的响应不能覆盖当前页面状态。
 
@@ -50,8 +50,8 @@ App 支持手动填写 Host 地址或扫描二维码。二维码可包含主地�
 ### 内置 WireGuard 动态连接
 
 1. Host 插件配置 `vpnControlUrl`（以及可选的 `vpnEnrollToken`）后，自动向控制面注册 Host 公钥并取得独立 `/28` 和 Host peer；Windows 上首次通过一次 UAC 自动安装 `WireGuardTunnel$dshwg` 服务，旧版按需手动配置的隧道不受影响。
-2. 手机在设置页点「连接 VPN」：原生模块在设备内生成 X25519 密钥对，私钥存入 SecureStore；`POST /v1/vpn/peers` 只上传公钥，Host 调用控制面为该 `deviceId` 分配独立 `/32`。
-3. JS 用 Host 返回的 endpoint、服务器公钥、allowedIps 和本机私钥生成 wg-quick 文本，调用内置模块；首次由 Android 系统弹出一次 `VpnService` 授权。连接成功后客户端切到 `http://<hostAddress>:<原端口>`（原本局域网/Tailscale 地址保存为备用）。
+2. 手机在「设置 → 远程访问（内置 WireGuard）」点「连接内置 VPN」：原生模块在设备内生成 X25519 密钥对，私钥存入 SecureStore；`POST /v1/vpn/peers` 只上传公钥，Host 调用控制面为该 `deviceId` 分配独立 `/32`。
+3. JS 用 Host 返回的 endpoint、服务器公钥、allowedIps 和本机私钥生成 wg-quick 文本，调用内置模块；首次由 Android 系统弹出一次 `VpnService` 授权。连接成功后客户端切到 `http://<hostAddress>:<原端口>`（原局域网地址保存为备用）。
 4. App 冷启动恢复连接前会尝试恢复已保存的 VPN（系统授权仍在时无需再次弹窗）。断开/重新配对会断开内置隧道并清理该 Host 的密钥与配置。
 5. `capabilities.wireguard` 只表示 Host 已配置动态 WireGuard；旧 Host、非 Android 构建或非 Windows Host 不显示可用连接按钮。
 

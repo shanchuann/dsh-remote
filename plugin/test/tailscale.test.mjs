@@ -64,6 +64,7 @@ test("runtime, settings, page and disk artifacts agree; legacy tunnel config can
   const state = harness.runtime.pairingState();
   assert.equal(state.tailscaleUrl, expectedTailscale);
   assert.equal(state.addresses[0].url, expectedLan);
+  assert.equal(state.addresses.some((entry) => entry.url === expectedTailscale), false);
   assert.equal(state.qrSvg.includes("<svg"), true);
   const descriptor = JSON.parse(await readFile(harness.runtime.paths.pairingJson, "utf8"));
   assert.equal(descriptor.tailscaleUrl, expectedTailscale);
@@ -79,8 +80,10 @@ test("runtime, settings, page and disk artifacts agree; legacy tunnel config can
   assert.equal(host.body.tailscaleUrl, expectedTailscale);
   const page = await request(harness.baseUrl, "/pair");
   assert.ok(page.text.includes(expectedLan));
-  assert.ok(page.text.includes(expectedTailscale));
-  assert.ok(page.text.includes("Tailscale 远程连接"));
+  assert.equal(page.text.includes(expectedTailscale), false);
+  assert.equal(/Tailscale/i.test(page.text), false);
+  assert.ok(page.text.includes("远程访问（内置 WireGuard）"));
+  assert.ok(page.text.includes("电脑端尚未启用内置 WireGuard 远程访问服务"));
   assert.equal(/Cloudflare|old\.example\.com/.test(page.text), false);
 });
 
@@ -93,5 +96,7 @@ test("LAN-only hosts retain pairing and show setup guidance", async (t) => {
   assert.equal(uri.searchParams.has("alt"), false);
   await pairDevice(harness);
   const page = await request(harness.baseUrl, "/pair");
-  assert.ok(page.text.includes("未检测到 Tailscale IPv4 地址"));
+  assert.ok(page.text.includes("远程访问（内置 WireGuard）"));
+  assert.ok(page.text.includes("电脑端尚未启用内置 WireGuard 远程访问服务"));
+  assert.equal(/Tailscale/i.test(page.text), false);
 });

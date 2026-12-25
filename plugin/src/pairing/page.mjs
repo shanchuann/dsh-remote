@@ -79,8 +79,8 @@ export function renderPairingPage(input) {
   .card { background: #fff; border: 1px solid #e3e6ea; border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
   .qr { display: flex; justify-content: center; }
   .qr svg { width: 260px; height: 260px; }
-  .tailscale .sub { color: #5b626b; }
-  .tailscale code { word-break: break-all; }
+  .remote-access .sub { color: #5b626b; }
+  .remote-access code { word-break: break-all; }
   .code { margin-top: 12px; text-align: center; }
   .code .label { display: block; font-size: 13px; color: #5b626b; letter-spacing: .08em; text-transform: uppercase; }
   .code strong { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 44px; letter-spacing: .18em; }
@@ -111,7 +111,7 @@ export function renderPairingPage(input) {
 <body>
 <main>
   <h1>DSH Remote</h1>
-  <p class="sub">用手机 App 扫码配对；局域网可用时优先直连，局域网不可达时自动尝试 Tailscale 备用地址。</p>
+  <p class="sub">用手机 App 扫码完成配对；同一局域网可直接使用，异地远程访问使用内置 WireGuard 私网。</p>
   <section class="card">
     <div class="qr">${input.qrSvg}</div>
     <div class="code">
@@ -125,20 +125,25 @@ export function renderPairingPage(input) {
     ${locked ? '<p class="lock">尝试次数过多，已临时锁定 / Too many failed attempts. Locked for <span id="lock-countdown">' + escapeHtml(String(lockedSeconds)) + "</span>s.</p>" : ""}
   </section>
 
-  <h2>Tailscale 远程连接</h2>
-  <section class="card tailscale">
-    ${input.tailscaleUrl
-      ? '<p class="sub" style="margin:0 0 12px">Tailscale 地址：<code>' + escapeHtml(input.tailscaleUrl) + '</code></p><p class="tip">已写入上方二维码：局域网可用时优先直连，局域网不可达时 App 会自动尝试此 Tailscale 地址。手机与电脑需加入同一 Tailscale 网络，且允许访问此端口。</p>'
-      : '<p class="sub" style="margin:0">未检测到 Tailscale IPv4 地址。请在电脑和手机安装并连接 Tailscale，然后刷新本页；也可手动输入电脑的 Tailscale 地址。</p>'}
-    <p class="tip">直接填写 IP 地址不需要开启 Tailscale DNS。若浏览器能访问而 App 超时，请检查 App 分流是否允许 DSH Remote 使用 Tailscale。</p>
+  <h2>远程访问（内置 WireGuard）</h2>
+  <section class="card remote-access">
+    ${input.wireguardConfigured === true
+      ? '<p class="sub" style="margin:0 0 10px">电脑端已启用内置 WireGuard 远程访问服务。</p>'
+      : '<p class="sub" style="margin:0 0 10px">电脑端尚未启用内置 WireGuard 远程访问服务；请先在 Host 插件配置远程访问控制面，再刷新本页。</p>'}
+    <ol class="steps">
+      <li>首次请在手机与电脑处于同一局域网时，用上方二维码或 Host 地址 + 配对码完成配对。</li>
+      <li>配对后，在手机「设置 → 远程访问（内置 WireGuard）」点击「连接内置 VPN」；首次按系统提示允许 Android 的 VPN 授权。</li>
+      <li>连接成功后，手机会通过独立私网地址与电脑通信，不接管普通上网流量；每台设备使用独立密钥，可随时在电脑端撤销。</li>
+    </ol>
+    <p class="tip">无需在手机或电脑安装额外 VPN 应用，也不用手动导入 WireGuard 配置。</p>
   </section>
 
   <h2>配对步骤 / How to pair</h2>
   <section class="card">
     <ol class="steps">
-      <li>手机与电脑连接同一个 Wi-Fi 时优先局域网直连；不在同一网络时都连接 Tailscale，App 会在局域网不可达时自动改用 Tailscale。</li>
-      <li>用手机 App 扫描上方二维码；也可以手动输入下面的 Host 地址 + 6 位配对码。</li>
-      <li>配对成功后，手机即可继续电脑上的 DSH 会话。关闭本页不影响连接。</li>
+      <li>手机与电脑连接同一个 Wi-Fi 时，用手机 App 扫描上方二维码；也可以手动输入下面的 Host 地址 + 6 位配对码。</li>
+      <li>配对成功后，手机即可继续电脑上的 DSH 会话；准备异地使用时，在手机设置页开启内置 VPN。</li>
+      <li>内置 WireGuard 连接在后台保持；关闭本页不影响已建立的连接。</li>
     </ol>
     <p class="tip">首次使用若手机连不上，请在电脑防火墙放行 TCP ${escapeHtml(String(input.port))} 端口。</p>
   </section>

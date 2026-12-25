@@ -21,7 +21,7 @@ test('uses the server message for unknown codes', () => {
 });
 
 test('normalises network failures and plain errors', () => {
-  assert.match(describeError(new Error('Network request failed')), /无法连接 Host/);
+  assert.match(describeError(new Error('Network request failed')), /无法连接电脑/);
   assert.equal(describeError('中文错误'), '中文错误');
   assert.equal(describeError(undefined), '未知错误');
 });

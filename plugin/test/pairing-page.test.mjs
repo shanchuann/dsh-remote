@@ -18,6 +18,7 @@ function pageFixture(overrides) {
     pairing: { code: "123456", expiresAt: now + 300000, failedAttempts: 0, lockedUntil: null },
     qrSvg: '<svg data-test="qr"></svg>',
     addresses: [{ url: "http://192.168.1.23:8790", name: "Wi-Fi" }],
+    wireguardConfigured: true,
     devices: [{ deviceId: "d1", name: "Pixel 9", platform: "android", createdAt: now - 1000, lastSeenAt: now }],
     now,
     ...overrides
@@ -37,8 +38,19 @@ test("pairing page renders bilingual copy, QR, code, expiry, and devices", () =>
   assert.ok(html.includes('<svg data-test="qr"></svg>'));
   assert.ok(html.includes("192.168.1.23:8790"));
   assert.ok(html.includes("Pixel 9"));
+  assert.ok(html.includes("远程访问（内置 WireGuard）"));
+  assert.ok(html.includes("电脑端已启用内置 WireGuard 远程访问服务"));
+  assert.ok(html.includes("连接内置 VPN"));
+  assert.equal(/Tailscale/i.test(html), false);
   assert.match(html, /protocol 1 · plugin 0\.1\.0/);
   assert.equal(html.includes("临时锁定"), false);
+});
+
+test("pairing page explains when built-in WireGuard is not configured yet", () => {
+  const html = renderPairingPage(pageFixture({ wireguardConfigured: false }));
+  assert.ok(html.includes("电脑端尚未启用内置 WireGuard 远程访问服务"));
+  assert.ok(html.includes("配置远程访问控制面"));
+  assert.equal(/Tailscale/i.test(html), false);
 });
 
 test("pairing page states empty devices and shows a lock banner", () => {

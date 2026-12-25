@@ -286,7 +286,7 @@ export default function SettingsScreen() {
         <SectionCard title="关于">
           <InfoRow label="App" value={'DSH Remote ' + appVersion()} />
           <InfoRow label="协议" value={'DSH Remote 移动协议 v' + PROTOCOL_VERSION} />
-          <InfoRow label="连接方式" value="局域网 / Tailscale / 内置 WireGuard · HTTP + SSE" />
+          <InfoRow label="连接方式" value="局域网直连 / 内置 WireGuard 私网 · HTTP + SSE" />
           <View className="mt-2 flex-row items-center gap-2">
             <PowerIcon size={14} color={typeof mutedColor === 'string' ? mutedColor : undefined} />
             <Text className="text-[11px] text-muted">

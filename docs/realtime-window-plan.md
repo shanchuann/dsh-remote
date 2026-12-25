@@ -1,6 +1,6 @@
 # 手机端「电脑实时窗口」方案规划
 
-> 状态：**方案规划，未实现**。目标是在手机上实时看到电脑当前的屏幕状态（先只读），复用现有配对、设备 token、局域网优先与 Tailscale 回退链路。
+> 状态：**方案规划，未实现**。目标是在手机上实时看到电脑当前的屏幕状态（先只读），复用现有配对、设备 token、局域网优先与内置 WireGuard 远程访问链路。
 
 ## 1. 目标与边界
 
@@ -15,7 +15,7 @@
 1. **只读**：手机只能看，不能点击、输入、拖拽或控制电脑。
 2. **默认看 DSH 桌面窗口**：可选扩展到整块显示器，但必须每次显式选择。
 3. **手动开启、随时停止**：手机点「实时窗口」→ 电脑端出现可见的「手机正在查看」提示 → 开始传输。
-4. **局域网直连优先，Tailscale 兜底**：复用现有 `connection.baseUrl` / `altBaseUrl` 与候选地址顺序。
+4. **局域网直连优先，内置 WireGuard 私网兜底**：复用现有 `connection.baseUrl`、`altBaseUrl` 与内置 VPN 切换后的私网地址顺序。
 5. **Android 优先**：当前客户端只有 Android 正式构建；iOS 可在同一协议上后补。
 
 ### 非目标（v1 不做）
@@ -42,7 +42,7 @@ flowchart LR
       CAP[Capture seam<br/>DSH window / display] --> ENC[Encoder<br/>JPEG → H.264] --> HOST[Host 插件<br/>screen session + ticket]
       HOST --- AUTH[设备 token + 单次 consent]
     end
-    HOST -->|LAN 优先 · HTTP REST + 二进制流/WS| NET[局域网或 Tailscale]
+    HOST -->|LAN 优先 · HTTP REST + 二进制流/WS| NET[局域网或内置 WireGuard 私网]
     NET --> APP[Android App · 实时窗口页]
     APP -->|POST open / 心跳 / close| HOST
 ```
@@ -53,12 +53,12 @@ flowchart LR
 - **编码**：路线 A 用 `nativeImage.toJPEG(quality)`；路线 B 用 Media Foundation / ffmpeg 硬件 H.264，按需关键帧；AV1 仅在设备支持时。
 - **会话**：`ScreenShareService` 管理 `streamId`、`ticket`、`createdAt`、`expiresAt`、`paused`、`sourceId`、最后一次心跳。无手机在看时不捕获、不编码。
 - **可见提示**：电脑端状态栏/窗口角标「手机正在查看屏幕」；点此可立即停止。DSH 锁屏、最小化或超过 30 秒无心跳时自动停。
-- **不引入新端口**：复用 `8790` HTTP listener；二进制帧用同端口 WebSocket upgrade 或 HTTP chunked stream，便于 Tailscale 与防火墙只放一个端口。
+- **不引入新端口**：复用 `8790` HTTP listener；二进制帧用同端口 WebSocket upgrade 或 HTTP chunked stream，便于内置 WireGuard 三层私网与防火墙只放一个端口。
 
 ### App 侧
 
 - 入口：会话页更多菜单 →「查看电脑屏幕」；或设置页「实时窗口」。
-- 全屏 Viewer 顶部状态条：`电脑屏幕 · 局域网 / Tailscale · 延迟 · 质量` + 暂停 / 停止按钮。
+- 全屏 Viewer 顶部状态条：`电脑屏幕 · 局域网 / 内置 WireGuard · 延迟 · 质量` + 暂停 / 停止按钮。
 - 路线 A/B：`Image`/原生 `ImageView` 渲染最新帧（`react-native` 基础能力）；路线 C：Android `SurfaceView`（WebRTC）。
 - 生命周期：切后台、锁屏、来电、关闭 Viewer 即停止拉流；回来不自动恢复，要重新点开始。
 
@@ -92,7 +92,7 @@ flowchart LR
 - App 截屏/录屏时 viewer 内屏幕内容同样可见，这是用户主动打开的视图；切到最近任务时用系统安全 FLAG 遮罩（Android）。
 - 审计：Host 记录 `screen.open/close`（设备名、来源、时长，不记画面），可在设置页设备列表看到最近使用。
 - 速率限制：每设备每 10 秒最多 3 次 open；设备撤销后立即断开已有流。
-- 远程访问仍走 Tailscale 的端到端加密；局域网 HTTP 仅限可信 Wi-Fi（与现有提示一致）。
+- 远程访问仍走内置 WireGuard 的端到端加密；局域网 HTTP 仅限可信 Wi-Fi（与现有提示一致）。
 
 ## 6. 性能预算与降级策略
 
@@ -100,8 +100,8 @@ flowchart LR
 |---|---|---|
 | 捕获分辨率 | 自适应 720p 默认（1080p 上限） | 抓窗口时按手机屏宽等比缩放；`maxWidth` 由 App 提议 |
 | 帧率 | A: 2–5fps；B: 8–15fps；C: 15–30fps | 静态画面时降帧；滚动/视频时升帧；用 ContentObserver/帧变化检测 |
-| 码率 | LAN 1–4Mbps；Tailscale 0.5–1.5Mbps | 按 RTT 与丢帧反馈自适应；只保留最新帧，允许丢帧 |
-| 端到端延迟 | LAN <200ms（B）/ <100ms（C）；Tailscale <400ms | 小 GOP、2 秒关键帧、编码器低延迟模式、手机硬件解码 |
+| 码率 | LAN 1–4Mbps；内置 WireGuard 0.5–1.5Mbps | 按 RTT 与丢帧反馈自适应；只保留最新帧，允许丢帧 |
+| 端到端延迟 | LAN <200ms（B）/ <100ms（C）；内置 WireGuard 私网 <400ms | 小 GOP、2 秒关键帧、编码器低延迟模式、手机硬件解码 |
 | 电脑 CPU/GPU | 捕获时 <15% 单核增量 | 路线 B 起走硬件编码；无硬件时降级 2fps JPEG |
 | 手机内存/温度 | 额外内存 <30MB，10 分钟不热降频 | 不缓存历史帧；`SurfaceView`；热就降 fps |
 | 空闲 | 无查看时 0 捕获、0 编码 | 无手机 viewer 不创建 timer；前后台/锁屏即停 |
@@ -113,14 +113,14 @@ Android 低端机建议在路线 B 岔口前先量测：现有 `Image` 逐帧 JP
 ### Phase 0 — 快照确认（约 1 周）
 
 - Host 增加 `screenView` capability、source 列表、单张 JPEG 获取（`GET /v1/screen/frame?source=dsh-window`）。
-- 手机加「截一张电脑屏幕」入口（不进入实时流）。验证 DSH 窗口 capturePage、权限、防火墙、局域网/Tailscale 均可达。
+- 手机加「截一张电脑屏幕」入口（不进入实时流）。验证 DSH 窗口 capturePage、权限、防火墙、局域网/内置 WireGuard 均可达。
 
 ### Phase 1 — 低频实时窗口 MVP（约 2–3 周）
 
 - 上文章节 4 的 screen session + ticket + WS 帧流，默认 2–5fps JPEG。
 - 全屏 Viewer 页、顶部状态条、暂停/停止、电脑端「手机正在查看」提示与电脑端停止。
 - 生命周期：后台/锁屏即停；5 秒超时无心跳自动停；切源（DSH 窗口 ↔ 整屏）一次确认。
-- 验收：局域网 720p 5fps 端到端 <500ms，Tailscale 1.5Mbps 内可用；关闭后 1 秒内停止捕获。
+- 验收：局域网 720p 5fps 端到端 <500ms，内置 WireGuard 1.5Mbps 内可用；关闭后 1 秒内停止捕获。
 
 ### Phase 2 — 硬件实时流（约 3–4 周）
 
@@ -136,7 +136,7 @@ Android 低端机建议在路线 B 岔口前先量测：现有 `Image` 逐帧 JP
 
 - [ ] 手机能看到 DSH 窗口当前画面；电脑端出现明显「正在被查看」标识并可一键停止。
 - [ ] 未配对/ token 撤销/ ticket 过期/心跳超时均拒绝；停止后不再产生帧。
-- [ ] 局域网优先，不可达时 Tailscale 可用；两者都不可达时给出与聊天一致的错误。
+- [ ] 局域网优先，不可达时内置 WireGuard 可用；两者都不可达时给出与聊天一致的错误。
 - [ ] 手机切后台、锁屏、退出页面 1 秒内停止拉流。
 - [ ] 抓屏期间聊天滚动、输入、流式回复不出现明显掉帧。
 - [ ] 抓屏默认不读取整屏；整屏模式必须显式同意。

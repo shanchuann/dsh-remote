@@ -1,7 +1,7 @@
 # DSH Remote 移动协议 v1（草案，实现契约）
 
 > 状态：**v1 冻结**（2026-11-11）。插件端与 App 端都按本文件实现；任何变更先改本文件并通知两端。
-> 传输：局域网 / Tailscale HTTP/1.1 + JSON + SSE（Server-Sent Events），无外部运行时依赖。
+> 传输：局域网直连 / 内置 WireGuard 私网上的 HTTP/1.1 + JSON + SSE（Server-Sent Events），无外部运行时依赖。
 
 ## 0. 术语
 
@@ -19,7 +19,7 @@
 
 1. 写 `<DSH_HOME>/plugins/dsh-remote/pairing.json`：`{ hostId, hostName, protocol: 1, port, addresses: [...], tailscaleUrl, pairingCode, pairingExpiresAt, updatedAt }`（不含 device token）。
 2. 生成 `<DSH_HOME>/plugins/dsh-remote/pairing.png`（二维码）与 `pairing.txt`（便于 CLI 查看/复制）。
-3. 通过 `ctx.logger.info` 打印：`dsh remote: http://<lan-or-tailscale-ip>:8790 (pair code 123456)`。
+3. 通过 `ctx.logger.info` 打印：`dsh remote: http://<lan-ip>:8790 (pair code 123456)`。
 4. 在 loopback 提供配对页：`http://127.0.0.1:8790/pair`（只允许 loopback 访问；显示二维码/验证码/设备列表）。
 
 ### 1.2 二维码负载
@@ -30,8 +30,8 @@ URI scheme，便于 App 扫码直接解析：
 dshremote://pair?u=http%3A%2F%2F192.168.1.23%3A8790&c=123456&h=<hostId>&n=<hostName>
 ```
 
-- `u`：Host 首选基地址（URL 编码），App 之后再拼 `/v1/...`。优先使用可识别的物理局域网地址；未检测到可用局域网地址时使用 Tailscale，再否则使用回环地址。
-- `alt`：可选备用基地址；局域网为主地址时携带 Tailscale IPv4 地址，主地址因网络错误或超时失败后尝试。不再写入旧公网隧道地址。
+- `u`：Host 首选基地址（URL 编码），App 之后再拼 `/v1/...`。优先使用可识别的物理局域网地址；未检测到可用局域网地址时兼容地回退到旧备用地址或回环地址。当前远程访问由配对后的内置 WireGuard 提供。
+- `alt`：可选备用基地址，仅为旧客户端保留的兼容字段（历史上承载 Tailscale 备用地址）；当前 Host 仍可能写入以支持旧版 App，但新 App 界面与远程方案以内置 WireGuard 为准。
 - `c`：一次性配对码（6 位数字，TTL 10 分钟，配对成功即轮换）。
 - `h`：hostId（稳定 UUID，用于识别同一台电脑）。
 - `n`：可选，Host 显示名。
@@ -88,7 +88,7 @@ SSE 与图片/附件下载额外允许 `?token=<token>`（EventSource 无法自�
 
 无需认证。
 
-`tailscaleUrl` 为自动发现的电脑 Tailscale 根地址，未检测到时为 `null`；`/v1/host` 和配对响应的 `host` 同样提供此字段。旧 `publicUrl`、`tunnel` 已移除，协议版本仍为 1，客户端应继续容忍可选字段。
+`tailscaleUrl` 是保留的兼容字段（历史 Tailscale 根地址，可能为 `null`）；`/v1/host` 和配对响应仍提供，不作为当前远程访问方案。内置 WireGuard 由 `/v1/vpn/peers` 与 `capabilities.wireguard` 提供；旧 `publicUrl`、`tunnel` 已移除，协议版本仍为 1，客户端应继续容忍可选字段。
 
 ```json
 { "ok": true, "name": "dsh-remote", "protocol": 1, "pluginVersion": "0.1.0", "dshVersion": "0.2.2-rc.1", "hostId": "...", "pairingRequired": true, "time": 1763000000000 }

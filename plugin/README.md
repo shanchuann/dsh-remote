@@ -1,6 +1,6 @@
 # dsh-remote-harness
 
-`dsh-remote-harness` 是 [DSH Remote](https://github.com/shanchuann/dsh-remote) 的 Host 插件，运行在 DeepSeek Harness 进程内。Android App 通过局域网或 Tailscale 访问电脑上的项目与会话，接收流式回复、查看工具结果，并处理审批和模型切换。
+`dsh-remote-harness` 是 [DSH Remote](https://github.com/shanchuann/dsh-remote) 的 Host 插件，运行在 DeepSeek Harness 进程内。Android App 通过局域网或内置 WireGuard 私网访问电脑上的项目与会话，接收流式回复、查看工具结果，并处理审批和模型切换与远程控制。
 
 插件使用 HTTP/JSON 和 SSE，依赖 Node.js 内置模块和随包提供的 QR 编码器，无第三方运行时 npm 依赖。
 
@@ -23,7 +23,7 @@
   </tr>
 </table>
 
-图中连接页的“公网连接”为旧版界面文案；当前远程访问使用 Tailscale。操作说明见[界面示例文档](https://github.com/shanchuann/dsh-remote/blob/main/docs/screenshots.md)。
+图中连接页的“公网连接”为旧版界面文案；当前异地远程访问使用内置 WireGuard，无需另外安装 VPN 客户端。操作说明见[界面示例文档](https://github.com/shanchuann/dsh-remote/blob/main/docs/screenshots.md)。
 
 ## 安装与更新
 
@@ -50,12 +50,16 @@ node plugin/scripts/uninstall.mjs --yes
 
 ## 连接
 
-局域网下，手机和电脑接入同一网络，使用电脑的局域网地址配对。异地访问时，两端安装 Tailscale、加入同一 tailnet，并保持已连接；Host 插件从 0.1.16 起自动识别 Tailscale IPv4。二维码优先使用物理局域网地址，并把 Tailscale 地址作为备用一并写入；手机先尝试局域网，不可达时自动改用 Tailscale。
+局域网下，手机和电脑接入同一网络，使用电脑的局域网地址扫描二维码或输入配对码。配对时二维码优先使用物理局域网地址。
 
-手机可扫描二维码，或手动填写 `http://<电脑的 Tailscale IPv4>:8790` 和当前六位配对码。直接使用 IP 地址不依赖 Tailscale DNS。浏览器能连接、App 超时时，检查 App 中保存的地址及 Tailscale 应用分流设置。
+异地访问使用内置 WireGuard：
 
-插件不启动或管理 Tailscale 进程。旧版 `cloudflare` 和 `publicUrl` 配置已移除，残留配置会被忽略。升级后，手机需重新配对以替换旧公网地址；外部启动的隧道应单独停用。详见[远程访问说明](https://github.com/shanchuann/dsh-remote/blob/main/docs/remote-access.md)。
+1. Host 插件配置 `vpnControlUrl`（及可选的 `vpnEnrollToken`）后，会自动向自建 WireGuard 控制面注册 Host 公钥并取得独立私网；Windows 首次会安装并启动 `WireGuardTunnel$dshwg` 服务，需要已安装官方 WireGuard for Windows，可能弹一次管理员 UAC。
+2. 首次请在手机与电脑同一局域网内完成配对，然后打开手机 App「设置 → 远程访问（内置 WireGuard）」，点击「连接内置 VPN」。首次需要允许 Android 的 VPN 授权。
+3. 手机在本机生成 X25519 密钥对，只上传公钥；Host 向控制面申请独立 `/32` 地址。连接成功后 App 自动切换到 `http://<电脑私网地址>:8790`，不接管手机普通上网流量。
+4. 断开内置 VPN 会自动尝试回到原局域网地址；设备撤销时 Host 同步吊销对应 WireGuard peer。
 
+二维码与协议中仍保留旧版 `tailscaleUrl` / `alt` 字段做兼容，但当前界面与文档以局域网直连和内置 WireGuard 远程访问为准。自建控制面步骤见 [vpn-server/README.md](../vpn-server/README.md)，排查见[远程访问说明](https://github.com/shanchuann/dsh-remote/blob/main/docs/remote-access.md)。
 ## 配置
 
 在启用插件的 profile 中覆盖配置，例如：
@@ -70,22 +74,24 @@ node plugin/scripts/uninstall.mjs --yes
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `port` | `8790` | HTTP 监听端口，`0` 表示随机空闲端口 |
-| `host` | `0.0.0.0` | 监听地址，需允许局域网或 Tailscale 网卡访问 |
+| `host` | `0.0.0.0` | 监听地址，需允许局域网与内置 WireGuard 私网访问 |
 | `pairingTtlMs` | `600000` | 配对码有效期，单位为毫秒 |
 | `deviceTtlDays` | `30` | 设备不活跃过期天数 |
 | `logLevel` | `info` | `debug`、`info`、`warn`、`error` 或 `silent` |
 | `dshHome` | 自动解析 | DSH 数据根目录 |
 | `dataDir` | 自动解析 | 插件数据目录 |
+| `vpnControlUrl` | 未配置 | 动态 WireGuard 控制面 HTTPS 地址；配置后 Host 自动注册并提供远程访问 |
+| `vpnEnrollToken` | 未配置 | 可选；控制面注册网络的共享令牌，公网部署必须与服务器一致 |
 
-配对信息写入插件数据目录中的 `pairing.json`、`pairing.png` 和 `pairing.txt`。默认目录为 `<DSH_HOME>/plugins/dsh-remote`。
+配对信息写入插件数据目录中的 `pairing.json`、`pairing.png` 和 `pairing.txt`；动态 WireGuard 的 Host 私钥与分配信息保存在同目录 `vpn.json`（权限限制），不会上传私钥。默认目录为 `<DSH_HOME>/plugins/dsh-remote`。
 
 ## 访问控制与协议
 
 配对码为六位数字，默认有效期十分钟，成功后轮换；每台设备获得独立 token，Host 仅保存其 SHA-256 摘要。设备访问可单独撤销，配对页面仅允许本机访问。
 
-局域网 HTTP 仅用于可信网络，远程流量通过 Tailscale 加密传输。不要将 TCP 8790 直接暴露到公网。工具审批继续由 DSH 管理，插件具有宿主进程的权限。
+局域网 HTTP 仅用于可信网络，异地远程流量通过内置 WireGuard 私网加密传输。不要将 TCP 8790 直接暴露到公网。工具审批继续由 DSH 管理，插件具有宿主进程的权限。
 
-协议 v1 支持配对、设备、项目与会话、消息、模型和审批接口。实时事件通过 `GET /v1/events` 传输；`/v1/health` 返回运行版本和 `tailscaleUrl`。完整字段与错误码见[协议文档](https://github.com/shanchuann/dsh-remote/blob/main/docs/protocol.md)。
+协议 v1 支持配对、设备、项目与会话、消息、模型、审批、远程屏幕与 WireGuard peer 接口。实时事件通过 `GET /v1/events` 传输；`/v1/health` 返回运行版本与兼容字段 `tailscaleUrl`，`capabilities.wireguard` 表示内置 WireGuard 远程访问是否可用。完整字段与错误码见[协议文档](https://github.com/shanchuann/dsh-remote/blob/main/docs/protocol.md)。
 
 ## 开发与验证
 
@@ -93,6 +99,7 @@ node plugin/scripts/uninstall.mjs --yes
 
 ```bash
 node plugin/test/run-all.mjs
+node --test vpn-server/test/*.test.mjs
 npm pack ./plugin --dry-run
 ```
 

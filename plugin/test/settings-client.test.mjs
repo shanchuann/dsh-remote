@@ -68,3 +68,15 @@ test("settings footer reads the current plugin version and Host name instead of 
     assert.ok(!text(footer).includes(base.pluginVersion));
   }
 });
+
+test("settings describes built-in WireGuard remote access and reports both configuration states", () => {
+  const disabled = text(render({ ...base, wireguardConfigured: false, tailscaleUrl: "http://100.80.1.2:8790" }));
+  assert.ok(disabled.includes("远程访问（内置 WireGuard）"));
+  assert.ok(disabled.includes("电脑端尚未启用内置 WireGuard 远程访问服务"));
+  assert.ok(disabled.includes("连接内置 VPN"));
+  assert.equal(/Tailscale/i.test(disabled), false);
+  const enabled = text(render({ ...base, wireguardConfigured: true }));
+  assert.ok(enabled.includes("电脑端已启用内置 WireGuard 远程访问服务"));
+  assert.ok(enabled.includes("设置 → 远程访问（内置 WireGuard）"));
+  assert.equal(/Tailscale/i.test(enabled), false);
+});

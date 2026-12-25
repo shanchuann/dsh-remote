@@ -120,6 +120,9 @@ test("plugin advertises WireGuard and exposes an authenticated peer enrollment e
     const paired = await pairDevice(harness, { deviceName: "Pixel" });
     const host = await request(harness.baseUrl, "/v1/host", { token: paired.token });
     assert.equal(host.body.capabilities.wireguard, true);
+    assert.equal(harness.runtime.pairingState().wireguardConfigured, true);
+    const pairingPage = await request(harness.baseUrl, "/pair");
+    assert.ok(pairingPage.text.includes("电脑端已启用内置 WireGuard 远程访问服务"));
     const key = generateWireGuardKeyPair().publicKey;
     const enrolled = await request(harness.baseUrl, "/v1/vpn/peers", { method: "POST", token: paired.token, body: { publicKey: key, name: "Pixel phone" } });
     assert.equal(enrolled.status, 200);
@@ -143,6 +146,7 @@ test("legacy Host without VPN config advertises wireguard false and returns 503"
     const paired = await pairDevice(harness);
     const host = await request(harness.baseUrl, "/v1/host", { token: paired.token });
     assert.equal(host.body.capabilities.wireguard, false);
+    assert.equal(harness.runtime.pairingState().wireguardConfigured, false);
     const result = await request(harness.baseUrl, "/v1/vpn/peers", { method: "POST", token: paired.token, body: { publicKey: generateWireGuardKeyPair().publicKey } });
     assert.equal(result.status, 503);
     assert.equal(result.body.error.code, "feature-unavailable");

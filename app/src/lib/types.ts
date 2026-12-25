@@ -606,7 +606,7 @@ export interface WorkspaceDiff {
 /** Persisted connection metadata stored in AsyncStorage (token lives elsewhere). */
 export interface StoredConnectionMeta {
   baseUrl: string;
-  /** Alternate address from the same pairing QR (Tailscale fallback when LAN fails). */
+  /** Alternate address from the same pairing QR (legacy fallback; current remote access uses built-in WireGuard). */
   altBaseUrl?: string;
   deviceId: string;
   deviceName: string;

@@ -7,7 +7,7 @@
   <img src="app/assets/images/deepseek-whale.png" width="96" alt="DSH Remote 鲸鱼图标" />
 </picture>
 
-通过 Android 手机访问电脑上正在运行的 DeepSeek Harness，查看项目、继续会话并处理工具审批。支持局域网直连与 Tailscale 远程连接。
+通过 Android 手机访问电脑上正在运行的 DeepSeek Harness，查看项目、继续会话并处理工具审批。支持局域网直连与内置 WireGuard 远程访问，无需另外安装 VPN 客户端。
 
 [![npm](https://img.shields.io/npm/v/dsh-remote-harness?logo=npm&color=CB3837)](https://www.npmjs.com/package/dsh-remote-harness)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/shanchuann/dsh-remote/releases/latest)
@@ -35,7 +35,7 @@
   </tr>
 </table>
 
-图 1 中连接页的“公网连接”为旧版界面文案；当前远程访问使用 Tailscale。各页面的操作说明见[界面示例](docs/screenshots.md)。
+图 1 中连接页的“公网连接”为旧版界面文案；当前远程访问使用内置 WireGuard，连接页与设置页文案已在后续版本更新。各页面的操作说明见[界面示例](docs/screenshots.md)。
 
 ## 功能与组成
 
@@ -47,7 +47,7 @@ DSH Remote 由 [Host 插件](plugin/)和 [Android App](app/)组成。插件运�
 - 在手机顶部弹窗中批准或拒绝工具请求，停止正在生成的回复；断线后自动重连并重新订阅当前会话；切后台或短暂空闲时复用存活连接（60 秒无数据才断开），重进最近会话先用缓存即时显示。
 - **远程控制**：项目页左滑进入远程控制页，稳定实时查看 Windows 电脑画面，支持双显示器切换、自适应刷新、切前台/重连自动刷新 Host 能力。触控模式：点按左键、长按右键、按住拖动；滚动模式：上下滑动发送滚轮；仅查看模式不发送输入。另提供手机输入法（文字与 Tab/Esc/Enter/退格/方向键）、按住说话本地语音转写发送、需要我时提醒设置（需要 Host 插件 0.1.24+）。
 - 使用六位配对码添加设备，每台设备独立认证，可在设置中撤销访问。
-- 内置 WireGuard 远程连接（Windows Host + Android）：Host 自动注册，手机在设置页点「连接 VPN」，首次允许 Android VPN 授权即可；每台设备动态生成独立密钥和私网地址，无需安装/导入 WireGuard 配置。
+- 内置 WireGuard 远程访问（Windows Host + Android）：Host 自动注册，手机在「设置 → 远程访问（内置 WireGuard）」点「连接内置 VPN」，首次允许 Android VPN 授权即可；每台设备动态生成独立密钥和私网地址，无需安装额外 VPN 应用或导入配置。
 
 会话和工作目录由电脑上的 DSH 管理，手机保存连接信息与设备凭据。电脑需要保持运行。
 
@@ -59,7 +59,7 @@ DSH Remote 由 [Host 插件](plugin/)和 [Android App](app/)组成。插件运�
 
 通过 npm 包名安装后，DSH 插件页可以检测后续版本并提供更新入口。本地 `.tgz`、`file:` 或脚本复制方式安装的插件不参与 npm 更新检测。
 
-Tailscale 支持从 Host 插件 0.1.16 起提供。安装前可核对官方源版本：
+内置 WireGuard 动态配置从 Host 插件 0.1.20 起提供，需要 Windows 电脑已安装官方 WireGuard for Windows。安装前可核对官方源版本：
 
 ```bash
 npm view dsh-remote-harness version --registry https://registry.npmjs.org/
@@ -77,7 +77,7 @@ npm pack ./plugin --pack-destination ./dist
 
 当前 Android 版本为 [0.1.33](https://github.com/shanchuann/dsh-remote/releases/tag/android-v0.1.33)，安装包及 SHA-256 校验文件见 Release 附件。需要自行构建时，参见 [Android 构建说明](docs/build-android.md)。
 
-已配对设备启动时会自动恢复连接，并依次尝试保存的主地址和备用地址：扫码配对时优先局域网，局域网不可达再改用 Tailscale。恢复期间可点“取消”返回连接页；恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
+已配对设备启动时会先尝试恢复已保存的内置 WireGuard 隧道，再依次尝试保存的主地址和备用地址。恢复期间可点“取消”返回连接页；恢复失败后可选择“重试”或“返回连接”；重试沿用原有配对信息。设置页的插件版本由电脑端 Host 返回，打开设置页和页面停留期间会刷新；电脑更新插件后，以实际运行的版本为准。
 
 ### 局域网连接
 
@@ -85,14 +85,14 @@ npm pack ./plugin --pack-destination ./dist
 2. 在 App 中扫描电脑配对页的二维码，或输入 `http://<电脑局域网 IP>:8790` 和当前六位配对码。
 3. 连接成功后，选择项目和会话。
 
-### Tailscale 远程连接
+### 内置 WireGuard 远程访问
 
-1. 电脑和手机安装 [Tailscale](https://tailscale.com/download)，加入同一 tailnet，并保持已连接。
-2. 打开电脑上的“设置 → 远程控制”。插件会识别局域网与 Tailscale IPv4 网卡：二维码优先写入局域网地址，并把 Tailscale 地址作为备用一并写入；没有可用的物理局域网地址时直接以 Tailscale 地址为主。
-3. 手机扫描二维码，先尝试局域网直连，连不上会自动改用 Tailscale；也可输入 `http://<电脑的 Tailscale IPv4>:8790` 和配对码。
+1. **先在同一局域网完成配对**：手机和电脑接入同一 Wi-Fi，按“局域网连接”步骤扫码或输入 `http://<电脑局域网 IP>:8790` 与配对码。
+2. **确认电脑端已启用远程访问服务**：电脑需安装官方 WireGuard for Windows，Host 插件配置 `vpnControlUrl`（及可选的 `vpnEnrollToken`）并已连接控制面。设置页的「远程访问（内置 WireGuard）」会显示启用状态；Windows 首次自动安装 Host 隧道时可能弹出一次管理员授权。自建控制面步骤见 [vpn-server/README.md](vpn-server/README.md)。
+3. **手机开启内置 VPN**：打开 App「设置 → 远程访问（内置 WireGuard）」，点「连接内置 VPN」，首次按 Android 系统提示允许 VPN 授权。手机在本机生成独立密钥，只把公钥交给电脑；连接成功后自动切到 `http://<电脑私网地址>:8790`。
+4. **异地使用**：保持内置 VPN 连接即可，配对、聊天与远程控制都经独立 WireGuard 私网传输，不接管手机普通上网流量。无需在手机或电脑额外安装其他 VPN 客户端，也不用手动导入 WireGuard 配置。
 
-直接使用 IP 地址不依赖 Tailscale DNS。浏览器能访问 Host、App 却超时时，应检查 App 中保存的地址和 Tailscale 应用分流设置。完整排查步骤及旧 Cloudflare 配置迁移见[远程访问说明](docs/remote-access.md)。
-
+完整部署、旧配置迁移与连接排查见[远程访问说明](docs/remote-access.md)。
 ## 本地语音输入
 
 在“设置 → 本地语音输入”下载并校验约 241 MB 的 SenseVoice 模型，可选择官方源或国内镜像。模型就绪后，点击对话输入框的麦克风录音，识别结果填入草稿，确认后再发送。
@@ -104,10 +104,10 @@ npm pack ./plugin --pack-destination ./dist
 ```mermaid
 flowchart LR
     DSH[DeepSeek Harness] -->|进程内宿主服务| HOST[Host 插件]
-    HOST <-->|局域网或 Tailscale · HTTP/JSON + SSE| APP[Android App]
+    HOST <-->|局域网 / 内置 WireGuard 私网 · HTTP/JSON + SSE| APP[Android App]
 ```
 
-Host 插件使用 Node.js 内置模块和随包提供的 QR 编码器，无第三方运行时 npm 依赖。远程连接由系统 Tailscale 客户端提供，插件不启动 VPN 或公网隧道进程。
+Host 插件使用 Node.js 内置模块和随包提供的 QR 编码器，无第三方运行时 npm 依赖。局域网直连使用 HTTP；异地访问由自建 `vpn-server/` 控制面与内置 WireGuard 私网提供，App 内置 Android WireGuard 隧道，Windows Host 使用官方 WireGuard 隧道服务。
 
 协议 v1 覆盖配对、设备、项目与会话、消息、模型和审批。详细字段、事件及错误码见[协议文档](docs/protocol.md)，模块划分见[系统架构](docs/architecture.md)和 [App 架构](docs/app-architecture.md)。
 
@@ -143,7 +143,7 @@ dsh-remote/
 
 插件默认监听 `0.0.0.0:8790`。配对码有效期为十分钟，成功配对后轮换，连续失败会锁定；设备 token 在 Host 侧仅保存 SHA-256 摘要，可逐台撤销。配对页面仅允许本机访问。
 
-局域网 HTTP 适用于可信网络，远程流量通过 Tailscale 或内置 WireGuard 加密传输。不要将 8790 端口直接映射到公网。插件在 DSH 进程内运行，安装来源应可信。内置 WireGuard 目前需要 Windows Host、已安装官方 WireGuard for Windows、Host 插件配置控制面地址；首次自动安装 Host 隧道会弹一次管理员 UAC。
+局域网 HTTP 适用于可信网络，异地远程流量通过内置 WireGuard 私网加密传输。不要将 8790 端口直接映射到公网。插件在 DSH 进程内运行，安装来源应可信。内置 WireGuard 目前需要 Windows Host、已安装官方 WireGuard for Windows、Host 插件配置控制面地址；首次自动安装 Host 隧道会弹一次管理员 UAC。
 
 手机端尚未提供 `ask_user_question` 回答面板、会话搜索与重命名/归档、推送通知、完整文件编辑与 Git 操作。自动化配置和插件管理仍在桌面端完成。完整对照见[移动端与 PC DSH 功能对照](docs/mobile-parity.md)，电脑实时窗口见[方案规划](docs/realtime-window-plan.md)。
 
@@ -152,7 +152,7 @@ dsh-remote/
 | 文档 | 内容 |
 |---|---|
 | [界面示例](docs/screenshots.md) | 四个主要页面及操作说明 |
-| [远程访问](docs/remote-access.md) | Tailscale、旧配置迁移与连接排查 |
+| [远程访问](docs/remote-access.md) | 内置 WireGuard 部署、旧配置迁移与连接排查 |
 | [npm 发布](docs/publishing-npm.md) | 发布、认证和 DSH 插件页更新 |
 | [系统架构](docs/architecture.md) | Host 桥接、网络服务与访问控制 |
 | [App 架构](docs/app-architecture.md) | 客户端模块与状态管理 |

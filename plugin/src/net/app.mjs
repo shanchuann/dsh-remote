@@ -126,8 +126,14 @@ export async function createRemoteRuntime(options) {
     }
   }
 
-  function tailscaleUrl() {
-    return pairingEndpoints(state.port, interfaces).tailscaleUrl;
+ function tailscaleUrl() {
+   return pairingEndpoints(state.port, interfaces).tailscaleUrl;
+ }
+
+  /** Hide the legacy Tailscale adapter from the current built-in WireGuard UI when a LAN address exists. */
+  function visibleAddresses(endpoints) {
+    const primary = endpoints.addresses.filter((entry) => entry.url !== endpoints.tailscaleUrl);
+    return primary.length > 0 ? primary : endpoints.addresses;
   }
 
   /** JSON the Settings page polls every few seconds. */
@@ -143,8 +149,9 @@ export async function createRemoteRuntime(options) {
       hostName,
       port: state.port,
       pairing: { code: snapshot.code, expiresAt: snapshot.expiresAt },
-      addresses: endpoints.addresses,
+      addresses: visibleAddresses(endpoints),
       tailscaleUrl: endpoints.tailscaleUrl,
+      wireguardConfigured: vpn?.configured === true,
       devices: devices.list().map((device) => ({
         deviceId: device.deviceId,
         name: device.name,
@@ -176,8 +183,9 @@ export async function createRemoteRuntime(options) {
       pluginVersion,
       pairing: snapshot,
       qrSvg: qrSvg(uri, { cellSize: 6, margin: 4, scalable: true }),
-      addresses: endpoints.addresses,
+      addresses: visibleAddresses(endpoints),
       tailscaleUrl: endpoints.tailscaleUrl,
+      wireguardConfigured: vpn?.configured === true,
       devices: devices.list(),
       now: now()
     });
@@ -239,7 +247,7 @@ export async function createRemoteRuntime(options) {
     pairingState() {
       return pairingState();
     },
-    /** Detected Tailscale endpoint; null when no supported adapter is found. */
+    /** Legacy Tailscale fallback endpoint retained for compatibility; not the primary remote scheme. */
     get tailscaleUrl() {
       return tailscaleUrl();
     },

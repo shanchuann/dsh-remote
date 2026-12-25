@@ -231,7 +231,7 @@ export default function ConnectScreen() {
               <View className="gap-2" accessibilityLiveRegion="polite">
                 <Text className="text-center text-lg font-medium text-foreground">连接未恢复</Text>
                 <Text className="text-center text-sm leading-5 text-muted">
-                  {error ?? connection.error ?? '无法连接 Host，请检查网络后重试。'}
+                  {error ?? connection.error ?? '无法连接电脑，请检查网络后重试。'}
                 </Text>
                 {baseUrl ? <Text className="text-center text-xs leading-5 text-muted">{baseUrl}</Text> : null}
               </View>
@@ -282,7 +282,7 @@ export default function ConnectScreen() {
 
             <Input
               label="Host 地址"
-              placeholder="http://100.x.y.z:8790 或局域网 IP"
+              placeholder="http://192.168.x.x:8790 或局域网 IP"
               value={baseUrl}
               onChangeText={(value) => {
                 setBaseUrl(value);
@@ -334,8 +334,8 @@ export default function ConnectScreen() {
           </View>
 
           <Text className="mt-5 text-center text-xs leading-[18px] text-muted">
-            支持局域网直连与 Tailscale 远程连接
-            {'\n'}远程连接前，请先在手机打开 Tailscale
+            支持局域网直连与内置 WireGuard 远程访问
+            {'\n'}首次请在同一局域网配对，再到设置中连接内置 VPN
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

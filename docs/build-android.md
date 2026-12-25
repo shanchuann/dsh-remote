@@ -61,7 +61,7 @@ cd android
 adb install -r app/android/app/build/outputs/apk/release/app-release.apk
 # 模拟器内访问电脑上的插件：
 #   http://10.0.2.2:8790  (10.0.2.2 是 Android 模拟器里的宿主 loopback)
-# 实机：使用电脑的局域网 IP 或 Tailscale IPv4，端口为 8790
+# 实机：首次使用电脑的局域网 IP，端口为 8790；异地访问在 App 设置页连接内置 WireGuard VPN
 ```
 
 ## 发布版本
