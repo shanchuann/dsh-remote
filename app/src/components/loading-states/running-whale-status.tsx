@@ -23,18 +23,35 @@ const CYCLE_MS = FRAME_COUNT * FRAME_DURATION_MS;
 
 const RunStartContext = createContext<number | null>(null);
 
-/** Wall-clock start of the live turn. Only changes when running flips, not every tick. */
-export function useRunStartedAt(running: boolean): number | null {
-  const [startedAt, setStartedAt] = useState<number | null>(() => (running ? Date.now() : null));
+/** Wall-clock start of the live turn, anchored to the Host turn/start event when available. */
+export function useRunStartedAt(running: boolean, hostStartedAt: number | null = null, hostClockOffsetMs = 0): number | null {
+  const [fallbackStartedAt, setFallbackStartedAt] = useState<number | null>(() => (running ? Date.now() : null));
   useEffect(() => {
-    if (!running) { setStartedAt(null); return; }
-    setStartedAt((current) => current ?? Date.now());
+    if (!running) { setFallbackStartedAt(null); return; }
+    setFallbackStartedAt((current) => current ?? Date.now());
   }, [running]);
-  return running ? startedAt ?? Date.now() : null;
+  if (!running) return null;
+  // Host event timestamps use the computer's wall clock. Subtract the measured
+  // device↔Host offset so reconnects keep counting from the desk's real start.
+  if (typeof hostStartedAt === 'number' && Number.isFinite(hostStartedAt) && hostStartedAt > 0) {
+    const offset = Number.isFinite(hostClockOffsetMs) ? hostClockOffsetMs : 0;
+    return hostStartedAt - offset;
+  }
+  return fallbackStartedAt ?? Date.now();
 }
 
-export function RunStartProvider({ running, children }: { running: boolean; children: ReactNode }) {
-  const startedAt = useRunStartedAt(running);
+export function RunStartProvider({
+  running,
+  hostStartedAt = null,
+  hostClockOffsetMs = 0,
+  children,
+}: {
+  running: boolean;
+  hostStartedAt?: number | null;
+  hostClockOffsetMs?: number;
+  children: ReactNode;
+}) {
+  const startedAt = useRunStartedAt(running, hostStartedAt, hostClockOffsetMs);
   return <RunStartContext.Provider value={startedAt}>{children}</RunStartContext.Provider>;
 }
 

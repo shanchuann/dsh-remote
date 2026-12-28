@@ -105,7 +105,9 @@ export default function SessionScreen() {
   const [showTurns, setShowTurns] = useState(false);
   const [answering, setAnswering] = useState<{ id: string; decision: "allow" | "reject" } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const runStartedAt = useRunStartedAt(running);
+  const hostClockOffsetMs = useRemoteStore((state) => state.hostClockOffsetMs);
+  const hostTurnStartedAt = useRemoteStore((state) => state.current.hostTurnStartedAt);
+  const runStartedAt = useRunStartedAt(running, hostTurnStartedAt, hostClockOffsetMs);
 
   const connected = connection.status === "connected";
   // Only the focused screen owns a subscription. A parent remains mounted

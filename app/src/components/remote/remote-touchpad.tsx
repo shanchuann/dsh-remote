@@ -1,8 +1,11 @@
 import { useCallback, useRef } from 'react';
 import { type GestureResponderEvent, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { MousePointerIcon } from '../common/icons';
 import { PixelWhale } from './pixel-whale';
+import { SPRING_PRESS } from '../../styles/motion';
 
 type Props = {
   disabled: boolean;
@@ -49,6 +52,15 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
   const pending = useRef({ dx: 0, dy: 0 });
   const moveQueued = useRef(false);
   const moveInFlight = useRef(false);
+  const touchOrigin = useRef({ x: 0, y: 0 });
+  const glowX = useSharedValue(-100);
+  const glowY = useSharedValue(-100);
+  const glowOpacity = useSharedValue(0);
+  const glowScale = useSharedValue(1);
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: glowOpacity.value,
+    transform: [{ translateX: glowX.value - 18 }, { translateY: glowY.value - 18 }, { scale: glowScale.value }],
+  }), [glowOpacity, glowScale, glowX, glowY]);
 
   const scheduleMove = useCallback(() => {
     if (moveQueued.current) return;
@@ -84,6 +96,13 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
     const touches = event.nativeEvent.touches as unknown as TouchPoint[];
     if (!touches || touches.length === 0) return;
     const point = center(touches);
+    const ne = event.nativeEvent;
+    touchOrigin.current = { x: ne.pageX - ne.locationX, y: ne.pageY - ne.locationY };
+    glowX.value = ne.locationX;
+    glowY.value = ne.locationY;
+    glowOpacity.value = withTiming(1, { duration: 80 });
+    glowScale.value = 0.72;
+    glowScale.value = withSpring(1, SPRING_PRESS);
     gesture.current = {
       mode: touches.length >= 2 ? 'scroll' : 'move',
       startX: point.x,
@@ -117,6 +136,8 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
     if (touches.length >= 2) {
       if (current.mode !== 'scroll') enterScroll(touches);
       const point = center(touches);
+      glowX.value = point.x - touchOrigin.current.x;
+      glowY.value = point.y - touchOrigin.current.y;
       const dy = point.y - current.lastY;
       current.lastX = point.x;
       current.lastY = point.y;
@@ -134,6 +155,8 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
       return;
     }
     const point = touches[0];
+    glowX.value = point.pageX - touchOrigin.current.x;
+    glowY.value = point.pageY - touchOrigin.current.y;
     const dx = point.pageX - current.lastX;
     const dy = point.pageY - current.lastY;
     current.lastX = point.pageX;
@@ -148,10 +171,13 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
   };
 
   const end = () => {
+    glowOpacity.value = withTiming(0, { duration: 180, reduceMotion: ReduceMotion.System });
+    glowScale.value = withTiming(1.35, { duration: 180, reduceMotion: ReduceMotion.System });
     const current = gesture.current;
     gesture.current = null;
     if (!current || current.ignored) return;
     if (current.moved) return;
+    void Haptics.selectionAsync().catch(() => undefined);
     if (current.maxTouches >= 2) enqueueClick('right');
     else enqueueClick('left');
   };
@@ -161,6 +187,7 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
     const touches = event.nativeEvent.touches as unknown as TouchPoint[];
     if (!current || current.ignored || !touches) return;
     if (touches.length >= 2 && current.mode !== 'scroll') enterScroll(touches);
+    if (touches.length > 0) { const point = center(touches); glowX.value = point.x - touchOrigin.current.x; glowY.value = point.y - touchOrigin.current.y; }
   };
 
   return (
@@ -175,11 +202,12 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
       onResponderGrant={start}
       onResponderMove={move}
       onResponderRelease={end}
-      onResponderTerminate={() => { gesture.current = null; }}
+      onResponderTerminate={() => { gesture.current = null; glowOpacity.value = withTiming(0, { duration: 120 }); }}
       onResponderTerminationRequest={() => false}
       onTouchStart={touchStart}
     >
       <PixelWhale className="absolute inset-0" playSignal={whalePlaySignal} tintColor={tintColor} restingOpacity={0.15} />
+      <Animated.View pointerEvents="none" style={[glowStyle, { position: 'absolute', left: 0, top: 0, width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, borderColor: 'rgba(77,107,254,0.65)', backgroundColor: 'rgba(77,107,254,0.14)' }]} />
       <View pointerEvents="none" className="absolute bottom-3 left-0 right-0 items-center gap-1">
         <MousePointerIcon size={20} color={tintColor} />
         <Text className="text-center text-[11px] leading-4 text-muted">触摸板 · 单指移动 / 点按左键 · 双指滑动滚轮</Text>
@@ -187,4 +215,3 @@ export function RemoteTouchpad({ disabled, onMove, onClick, onWheel, onActivity,
     </View>
   );
 }
-

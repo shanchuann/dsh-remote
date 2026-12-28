@@ -226,6 +226,11 @@ export function createRemoteServer(options) {
       }
     },
     {
+      method: "GET",
+      pattern: /^\/v1\/screens\/([^/]+)\/cursor$/,
+      handler: async ({ params }) => ({ body: await service.screenCursor(decodeParam(params[0])) })
+    },
+    {
       method: "POST",
       pattern: /^\/v1\/screens\/([^/]+)\/click$/,
       bodyLimit: SMALL_BODY_LIMIT,

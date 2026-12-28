@@ -284,6 +284,11 @@ export class RemoteClient {
     return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/wheel', { deltaY, deltaX });
   }
 
+  /** GET /v1/screens/:id/cursor — current desktop cursor relative to one monitor. */
+  screenCursor(id: string): Promise<{ x: number; y: number }> {
+    return this.request('GET', '/v1/screens/' + encodeURIComponent(id) + '/cursor');
+  }
+
   /** POST /v1/screens/:id/drag — press, move and release the pointer between two screen-local pixels. */
   dragScreen(id: string, fromX: number, fromY: number, toX: number, toY: number, button: 'left' | 'right' | 'middle' = 'left'): Promise<{ dragged: boolean }> {
     return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/drag', { fromX, fromY, toX, toY, button });

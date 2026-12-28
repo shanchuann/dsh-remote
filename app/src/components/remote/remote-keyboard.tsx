@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import Animated, { FadeInDown, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import type { ScreenKey, ScreenModifier } from '../../lib/types';
+import { SPRING_PRESS } from '../../styles/motion';
 
 type Props = {
   disabled: boolean;
@@ -28,19 +31,24 @@ const SHIFT_DIGITS: Record<string, string> = { '1': '!', '2': '@', '3': '#', '4'
 const SHIFT_PUNCT: Record<string, string> = { ';': ':', ',': '<', '.': '>', '/': '?', "'": '"', '[': '{', ']': '}', '\\': '|', '-': '_', '=': '+' };
 
 function KeyButton({ label, onPress, weight = 1, active = false, disabled = false, special = false, accessLabel }: KeyProps) {
+  const scale = useSharedValue(1);
+  const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }), [scale]);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessLabel ?? label}
       accessibilityState={{ disabled, selected: active }}
       disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({ flex: weight, flexBasis: 0, opacity: disabled ? 0.35 : pressed ? 0.58 : 1 })}
-      className={'h-9 items-center justify-center rounded-[7px] border ' + (active ? 'border-primary bg-primary' : special ? 'border-border bg-muted/25' : 'border-border bg-surface')}
+      onPressIn={() => { scale.value = withSpring(0.9, SPRING_PRESS); }}
+      onPressOut={() => { scale.value = withSpring(1, SPRING_PRESS); }}
+      onPress={() => { if (!disabled) void Haptics.selectionAsync().catch(() => undefined); onPress(); }}
+      style={{ flex: weight, flexBasis: 0, opacity: disabled ? 0.35 : 1 }}
     >
-      <Text className={(active ? 'text-white ' : 'text-foreground ') + (special ? 'text-[11px] font-medium' : 'text-[15px] font-medium')}>
-        {label}
-      </Text>
+      <Animated.View className={'h-9 w-full items-center justify-center rounded-[7px] border ' + (active ? 'border-primary bg-primary' : special ? 'border-border bg-muted/25' : 'border-border bg-surface')} style={pressStyle}>
+        <Text className={(active ? 'text-white ' : 'text-foreground ') + (special ? 'text-[11px] font-medium' : 'text-[15px] font-medium')}>
+          {label}
+        </Text>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -192,7 +200,7 @@ export function RemoteKeyboard({ disabled, onText, onKey }: Props) {
   }
 
   return (
-    <View className="mx-2 mt-1 gap-[3px]" accessibilityLabel="远程电脑自定义键盘">
+    <Animated.View entering={FadeInDown.duration(170).reduceMotion(ReduceMotion.System)} className="mx-2 mt-1 gap-[3px]" accessibilityLabel="远程电脑自定义键盘">
       <View className="flex-row gap-[3px]">
         {DIGITS.map((digit) => (
           <KeyButton key={digit} label={fn ? 'F' + (digit === '0' ? 10 : digit) : shift ? SHIFT_DIGITS[digit] ?? digit : digit} onPress={() => pressDigit(digit)} disabled={disabled} active={fn} />
@@ -231,6 +239,6 @@ export function RemoteKeyboard({ disabled, onText, onKey }: Props) {
         <KeyButton label="→" special weight={1.05} onPress={() => pressNamed('right')} disabled={disabled} accessLabel="方向键右" />
         <KeyButton label="Enter" special weight={1.45} onPress={() => pressNamed('enter')} disabled={disabled} />
       </View>
-    </View>
+    </Animated.View>
   );
 }

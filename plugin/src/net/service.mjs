@@ -526,6 +526,20 @@ export class RemoteService {
     }
   }
 
+  /** GET /v1/screens/:id/cursor — current desktop cursor relative to one monitor. */
+  async screenCursor(screenId) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.cursor !== "function") throw apiError("feature-unavailable", "Host 未启用远程指针位置");
+    const id = requireString(screenId, "screenId", 32);
+    try {
+      const point = await this.screens.cursor(id);
+      if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error("无效的指针位置");
+      return { x: Math.round(point.x), y: Math.round(point.y) };
+    } catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法读取电脑指针位置");
+    }
+  }
+
   /** POST /v1/screens/:id/click — forward a screen-local pointer click to the Host desktop. */
   async clickScreen(screenId, body) {
     if (this.screens === null || this.screens.supported !== true || typeof this.screens.click !== "function") throw apiError("feature-unavailable", "Host 未启用远程点击控制");

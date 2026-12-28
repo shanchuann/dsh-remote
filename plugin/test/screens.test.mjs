@@ -37,6 +37,7 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
   const moved = [];
   const buttons = [];
   const wheeled = [];
+  const cursorReads = [];
   const screens = {
     supported: true,
     async list() { return [{ id: "screen-0", name: "DISPLAY1", primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { id: "screen-1", name: "DISPLAY2", primary: false, x: 1920, y: 0, width: 2560, height: 1440 }]; },
@@ -49,6 +50,7 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
     async move(id, dx, dy) { moved.push([id, dx, dy]); },
     async button(id, button) { buttons.push([id, button]); },
     async wheel(id, deltaY, deltaX) { wheeled.push([id, deltaY, deltaX]); },
+    async cursor(id) { cursorReads.push(id); return { x: 640, y: 420 }; },
     dispose() { disposed += 1; }
   };
   const harness = await startHarness({ screenCapture: screens });
@@ -167,5 +169,10 @@ test("authenticated screens API lists monitors and returns JPEG frames", async (
       assert.equal(bad.status, 400);
     }
     assert.equal((await request(harness.baseUrl, "/v1/screens/screen-0/move", { method: "POST", body: { dx: 1, dy: 1 } })).status, 401);
+    const cursorResponse = await request(harness.baseUrl, "/v1/screens/screen-1/cursor", { token: paired.token });
+    assert.equal(cursorResponse.status, 200);
+    assert.deepEqual(cursorResponse.body, { x: 640, y: 420 });
+    assert.deepEqual(cursorReads, ["screen-1"]);
+    assert.equal((await request(harness.baseUrl, "/v1/screens/screen-0/cursor")).status, 401);
   } finally { await harness.close(); assert.equal(disposed, 1); }
 });

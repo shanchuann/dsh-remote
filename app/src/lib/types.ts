@@ -567,6 +567,10 @@ export interface CurrentSessionState {
   cwd?: string;
   running: boolean;
   active: boolean;
+  /** Running turn's Host clock start (Unix ms), retrieved even when the snapshot window is brief. */
+  hostTurnStartedAt: number | null;
+  /** Sequence of hostTurnStartedAt's turn/start; also prevents a stale lookup overwriting a newer turn. */
+  hostTurnStartSeq: number | null;
   /** Raw events; snapshot replaces the array, live events append by seq. */
   events: SessionEvent[];
   streaming: StreamingState;

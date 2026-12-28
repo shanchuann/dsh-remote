@@ -86,6 +86,7 @@ import type {
 } from './types';
 import { PROTOCOL_VERSION } from './types';
 import { normalizeWireGuardPeer } from './wireguard-config';
+import { activeTurnOutlineSeq, activeTurnStart, turnStartTimeFromHistory } from './running-status';
 
 /** Input for connect() (protocol 1.2 / 1.3). */
 export interface ConnectInput {
@@ -144,6 +145,8 @@ export interface RemoteActions {
   clickScreenAtCursor(screenId: string, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
   /** Send wheel scrolling at the Host's current cursor. */
   wheelScreenAtCursor(screenId: string, deltaY: number, deltaX?: number): Promise<boolean>;
+  /** Read the current desktop cursor relative to one monitor; null when unavailable. */
+  readScreenCursor(screenId: string): Promise<{ x: number; y: number } | null>;
   /** Drag the Host pointer between two screen-local pixels. */
   dragScreen(screenId: string, fromX: number, fromY: number, toX: number, toY: number, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
   /** Send wheel scrolling at a screen-local pixel. */
@@ -171,6 +174,8 @@ export interface RemoteState {
   models?: ModelCatalog;
   host?: HostInfo;
   devices: Device[];
+  /** Host wall-clock minus device wall-clock, refreshed by SSE hello. */
+  hostClockOffsetMs: number;
   actions: RemoteActions;
 }
 
@@ -180,6 +185,8 @@ function createEmptyCurrent(): CurrentSessionState {
     title: undefined,
     running: false,
     active: true,
+    hostTurnStartedAt: null,
+    hostTurnStartSeq: null,
     events: [],
     streaming: emptyStreaming(),
     pendingApprovals: [],
@@ -215,6 +222,36 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
   // does not silently start the same restore behind the connect form again.
   let restoreSuppressed = false;
   let sessionGeneration = 0;
+  // The snapshot only holds recent messages; a running turn's start may sit
+  // before that window. Outline lookups fetch one boundary page and are keyed
+  // by session+seq so stale replies cannot replace a newer turn's timestamp.
+  let pendingTurnStartKey: string | null = null;
+
+  function lookupTurnStart(sessionId: string, seq: number): void {
+    const current = get().current;
+    if (current.sessionId === sessionId && current.hostTurnStartSeq === seq && current.hostTurnStartedAt !== null) return;
+    const active = client;
+    if (!active) return;
+    const key = sessionId + '#' + seq;
+    if (pendingTurnStartKey === key) return;
+    const generation = sessionGeneration;
+    pendingTurnStartKey = key;
+    void active.history(sessionId, { beforeSeq: seq + 1, maxMessages: 1 })
+      .then((page) => {
+        if (pendingTurnStartKey === key) pendingTurnStartKey = null;
+        const startedAt = turnStartTimeFromHistory(page?.records, seq);
+        if (startedAt === null || client !== active || generation !== sessionGeneration) return;
+        set((state) => {
+          if (state.current.sessionId !== sessionId || state.current.hostTurnStartSeq !== seq) return {};
+          if (state.current.hostTurnStartedAt === startedAt) return {};
+          return { current: { ...state.current, hostTurnStartedAt: startedAt } };
+        });
+      })
+      .catch(() => {
+        // The local mount clock remains a graceful fallback for older Hosts.
+        if (pendingTurnStartKey === key) pendingTurnStartKey = null;
+      });
+  }
   let unsubscribers: (() => void)[] = [];
   // True once the SSE stream has opened at least once on this client, so the
   // next open() is a reconnect that must re-open the active session.
@@ -318,11 +355,18 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
   function applySnapshot(snapshot: SnapshotPayload): void {
     if (!snapshot || typeof snapshot.sessionId !== 'string') return;
     const events = replaceEvents(snapshot.records);
+    const boundary = activeTurnStart(events);
+    const outlineSeq = activeTurnOutlineSeq(snapshot.projections);
+    const activeSeq = boundary?.seq ?? outlineSeq;
+    const boundaryTime = boundary?.time ?? null;
     const title = titleFromProjections(snapshot.projections);
     const model = modelFromProjections(snapshot.projections);
     const cwd = events.reduce<string | undefined>((value, event) => cwdFromEvent(event) ?? value, snapshot.header?.cwd);
     set((state) => {
       if (state.current.sessionId !== snapshot.sessionId) return {};
+      const retainedStart = activeSeq !== null && state.current.hostTurnStartSeq === activeSeq
+        ? state.current.hostTurnStartedAt
+        : null;
       return {
         sessions: state.sessions.map((row) => row.sessionId === snapshot.sessionId ? {
           ...row, ...(title === undefined ? {} : { title }), ...(model === undefined ? {} : { model }),
@@ -330,6 +374,8 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         } : row),
         current: {
           ...state.current,
+          hostTurnStartedAt: boundaryTime ?? retainedStart,
+          hostTurnStartSeq: activeSeq,
           events,
           todos: snapshot.projections?.values?.todos,
           teamTasks: teamTasksFromProjection(snapshot.projections?.values?.agentTeam),
@@ -345,11 +391,15 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         },
       };
     });
+    if (activeSeq !== null && boundaryTime === null) lookupTurnStart(snapshot.sessionId, activeSeq);
   }
 
   function applySessionEvent(payload: SessionEventPayload): void {
     const event = payload?.event;
     if (!event || typeof event.type !== 'string') return;
+    const isTurnStart = event.type === 'turn/start';
+    const startSeq = isTurnStart && typeof event.seq === 'number' && Number.isSafeInteger(event.seq) && event.seq >= 0 ? event.seq : null;
+    const startTime = isTurnStart && typeof event.time === 'number' && Number.isFinite(event.time) && event.time > 0 ? event.time : null;
     // Deltas buffered behind a session event must land first so the final
     // assistant/message never races ahead of text that belongs before it.
     flushAssistantFrames();
@@ -366,6 +416,8 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         sessions,
         current: {
           ...state.current,
+          hostTurnStartedAt: isTurnStart ? startTime : state.current.hostTurnStartedAt,
+          hostTurnStartSeq: isTurnStart ? startSeq : state.current.hostTurnStartSeq,
           events: appendEvent(state.current.events, event),
           teamTasks: event.type === "team/task" ? mergeTeamTask(state.current.teamTasks, event.data) : state.current.teamTasks,
           todos: event.type === "todo/write" ? event.data : event.type === "turn/start" ? undefined : state.current.todos,
@@ -378,6 +430,9 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         },
       };
     });
+    if (isTurnStart && startTime === null && startSeq !== null && get().current.sessionId === payload.sessionId) {
+      lookupTurnStart(payload.sessionId, startSeq);
+    }
   }
 
   function applyAssistant(payload: AssistantPayload): void {
@@ -497,6 +552,9 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
 
     offs.push(
       next.on('hello', (hello) => {
+        if (typeof hello?.serverTime === 'number' && Number.isFinite(hello.serverTime)) {
+          set({ hostClockOffsetMs: hello.serverTime - Date.now() });
+        }
         if (typeof hello?.protocol === 'number' && hello.protocol !== PROTOCOL_VERSION) {
           setConnectionError('Host 协议版本不兼容（' + hello.protocol + '），请升级 App 或插件');
         }
@@ -860,6 +918,12 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       return result?.scrolled !== false;
     },
 
+    async readScreenCursor(screenId) {
+      const result = await requireClient().screenCursor(screenId);
+      if (!result || !Number.isFinite(result.x) || !Number.isFinite(result.y)) return null;
+      return { x: result.x, y: result.y };
+    },
+
     async dragScreen(screenId, fromX, fromY, toX, toY, button = 'left') {
       const result = await requireClient().dragScreen(screenId, fromX, fromY, toX, toY, button);
       return result?.dragged !== false;
@@ -1023,12 +1087,19 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       try {
         const detail = await active.getSession(id);
         if (client !== active || get().current.sessionId !== id || generation !== sessionGeneration) return;
+        const outlineSeq = activeTurnOutlineSeq(detail.projections);
+        const detailRunning = detail.state?.running !== false;
         set((state) => ({ current: { ...state.current,
           active: typeof detail.state?.active === 'boolean' ? detail.state.active : state.current.active,
           running: typeof detail.state?.running === 'boolean' ? detail.state.running : state.current.running,
           cwd: detail.header?.cwd ?? state.current.cwd,
+          ...(detailRunning && outlineSeq !== null ? {
+            hostTurnStartSeq: outlineSeq,
+            hostTurnStartedAt: state.current.hostTurnStartSeq === outlineSeq ? state.current.hostTurnStartedAt : null,
+          } : {}),
           ...(detail.state && (Array.isArray(detail.state.queue) || detail.state.queue === null) ? { queue: normalizeQueue(detail.state.queue) } : {}),
         } }));
+        if (detailRunning && outlineSeq !== null) lookupTurnStart(id, outlineSeq);
         await active.openSession(id);
       } catch (error) {
         set((state) => state.current.sessionId !== id || client !== active || generation !== sessionGeneration ? {} : ({
@@ -1292,6 +1363,7 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
     models: undefined,
     host: undefined,
     devices: [],
+    hostClockOffsetMs: 0,
     actions,
   };
 });

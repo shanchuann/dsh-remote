@@ -602,6 +602,10 @@ test('modifier shortcuts and touchpad actions forward to the Host', async () => 
   assert.equal(await h.actions.moveScreenPointer('screen-0', 1, 1), false);
   assert.equal(await h.actions.clickScreenAtCursor('screen-0'), false);
   assert.equal(await h.actions.wheelScreenAtCursor('screen-0', 120), false);
+  h.FakeClient.latest.screenCursor = async () => ({ x: 640, y: 420 });
+  assert.deepEqual(await h.actions.readScreenCursor('screen-0'), { x: 640, y: 420 });
+  h.FakeClient.latest.screenCursor = async () => ({ x: 'bad', y: 420 });
+  assert.equal(await h.actions.readScreenCursor('screen-0'), null);
 });
 
 test('dragScreen and scrollScreen forward pointer gestures to the Host', async () => {
@@ -646,4 +650,63 @@ test('reminder settings persist toggles and reject malformed stored values', asy
   assert.equal(JSON.parse(stored).question, true);
   assert.deepEqual(reminders.parseReminderSettings('not-json'), reminders.DEFAULT_REMINDERS);
   assert.deepEqual(reminders.parseReminderSettings(JSON.stringify({ done: false })), { done: false, approval: false, question: false });
+});
+
+
+test('SSE hello records Host clock offset for a synchronized run timer', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true);
+  const now = Date.now();
+  h.FakeClient.latest.emit('hello', { protocol: 1, serverTime: now + 60_000 });
+  const offset = h.store.getState().hostClockOffsetMs;
+  assert.ok(offset > 59_000 && offset <= 60_000);
+});
+
+test('a long running turn resolves its Host start from the outline when the snapshot drops turn/start', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true); await h.actions.openSession('a');
+  const c = h.FakeClient.latest; const calls = [];
+  c.history = async (sessionId, options) => { calls.push([sessionId, options]); return { records: [
+    { type: 'event', event: { type: 'turn/end', seq: 499, time: 1_700_000_000_000 } },
+    { type: 'event', event: { type: 'turn/start', seq: 500, time: 1_700_000_050_000 } },
+  ], hasMore: false }; };
+  c.emit('state', { sessionId: 'a', state: { running: true, active: true } });
+  c.emit('snapshot', { sessionId: 'a', records: records(510, 511), cursor: 511, hasMore: true, projections: { values: {
+    turnOutline: [{ turn: 9, seq: 500, prompt: 'long turn', response: '' }],
+  } } });
+  assert.deepEqual(calls, [['a', { beforeSeq: 501, maxMessages: 1 }]]);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(h.store.getState().current.hostTurnStartSeq, 500);
+  assert.equal(h.store.getState().current.hostTurnStartedAt, 1_700_000_050_000);
+  await h.actions.disconnect();
+});
+
+test('a reconnecting snapshot keeps the same running timer without refetching its start', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true); await h.actions.openSession('a');
+  const c = h.FakeClient.latest; let calls = 0;
+  c.history = async () => { calls += 1; return { records: [
+    { type: 'event', event: { type: 'turn/start', seq: 500, time: 1_700_000_050_000 } },
+  ], hasMore: false }; };
+  const outline = { values: { turnOutline: [{ turn: 9, seq: 500, response: '' }] } };
+  c.emit('snapshot', { sessionId: 'a', records: records(510), cursor: 510, projections: outline });
+  await Promise.resolve(); await Promise.resolve();
+  c.emit('snapshot', { sessionId: 'a', records: records(520, 521), cursor: 521, projections: outline });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(calls, 1);
+  assert.equal(h.store.getState().current.hostTurnStartSeq, 500);
+  assert.equal(h.store.getState().current.hostTurnStartedAt, 1_700_000_050_000);
+  await h.actions.disconnect();
+});
+
+test('a stale turn-start lookup cannot overwrite a newer live turn', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true); await h.actions.openSession('a');
+  const c = h.FakeClient.latest; let finish;
+  c.history = () => new Promise((resolve) => { finish = resolve; });
+  c.emit('snapshot', { sessionId: 'a', records: records(510), cursor: 510, projections: { values: {
+    turnOutline: [{ turn: 9, seq: 500, response: '' }],
+  } } });
+  c.emit('event', { sessionId: 'a', event: { type: 'turn/start', seq: 600, time: 1_700_000_900_000 } });
+  finish({ records: [{ type: 'event', event: { type: 'turn/start', seq: 500, time: 1_700_000_050_000 } }] });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(h.store.getState().current.hostTurnStartSeq, 600);
+  assert.equal(h.store.getState().current.hostTurnStartedAt, 1_700_000_900_000);
+  await h.actions.disconnect();
 });

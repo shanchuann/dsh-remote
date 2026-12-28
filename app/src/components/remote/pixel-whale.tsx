@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, type StyleProp, type ViewStyle, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-const ATLAS_COLUMNS = 12;
+// The atlas is rendered at 2x (384×216 per frame) in a 10-column layout so its
+// dots stay crisp on phone screens; 12 columns at 2x would exceed 4096 px wide.
+const ATLAS_COLUMNS = 10;
 const FRAME_COUNT = 137;
-const IDLE_FRAME = 45;
 const PLAY_DURATION_MS = 5700;
 const FRAME_RATIO = 108 / 192;
 const ATLAS = require('../../../assets/images/pixel-whale-atlas.png');
@@ -22,8 +23,9 @@ type Props = {
 
 /**
  * DSH's new-chat whale, ported from the official home-whale renderer.
- * The bundled atlas holds 137 frames of the breach ripple. It rests on a
- * representative frame and plays the sequence when triggered.
+ * The bundled atlas holds 137 frames of the breach ripple. It starts transparent,
+ * plays the sequence once when triggered, and ends on the transparent final
+ * frame; a later trigger always starts again from frame 0.
  */
 export function PixelWhale({
   playSignal = 0,
@@ -35,7 +37,7 @@ export function PixelWhale({
 }: Props) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [playing, setPlaying] = useState(false);
-  const frame = useSharedValue(IDLE_FRAME);
+  const frame = useSharedValue(FRAME_COUNT - 1);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -45,7 +47,6 @@ export function PixelWhale({
     frame.value = 0;
     frame.value = withTiming(FRAME_COUNT - 1, { duration: PLAY_DURATION_MS, easing: Easing.linear });
     timer.current = setTimeout(() => {
-      frame.value = withTiming(IDLE_FRAME, { duration: 160, easing: Easing.out(Easing.quad) });
       setPlaying(false);
     }, PLAY_DURATION_MS);
     return () => {

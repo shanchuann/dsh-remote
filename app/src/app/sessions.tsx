@@ -9,6 +9,8 @@ import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { BlurTargetView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
+import Animated, { FadeInDown, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { AppButton } from '../components/common/app-button';
@@ -22,8 +24,9 @@ import { SkeletonBlock, SkeletonGroup } from '../components/common/skeleton';
 import { describeError } from '../lib/errors';
 import { formatRelativeTime } from '../lib/format';
 import { useRemoteStore } from '../lib/store';
-import { groupSessionProjects } from '../lib/projects';
+import { type SessionProject, groupSessionProjects } from '../lib/projects';
 import type { CreateSessionOptions, SessionRow } from '../lib/types';
+import { SPRING_PRESS } from '../styles/motion';
 
 function runningPill() {
   return (
@@ -31,6 +34,67 @@ function runningPill() {
       <View className="h-1.5 w-1.5 rounded-full bg-primary" />
       <Text className="text-[10px] font-medium text-primary">运行中</Text>
     </View>
+  );
+}
+
+function ProjectCard({
+  item, expanded, mutedColor, creating, connected, onToggle, onOpenSession, onCreateSession,
+}: {
+  item: SessionProject;
+  expanded: boolean;
+  mutedColor?: string;
+  creating: boolean;
+  connected: boolean;
+  onToggle: () => void;
+  onOpenSession: (row: SessionRow) => void;
+  onCreateSession: (project: SessionProject) => void;
+}) {
+  const scale = useSharedValue(1);
+  const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }), [scale]);
+  return (
+    <Animated.View className="overflow-hidden rounded-2xl border border-border bg-surface" style={pressStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={'项目 ' + item.name + '，' + item.sessions.length + ' 个对话'}
+        accessibilityState={{ expanded }}
+        onPressIn={() => { scale.set(withSpring(0.985, SPRING_PRESS)); }}
+        onPressOut={() => { scale.set(withSpring(1, SPRING_PRESS)); }}
+        onPress={() => { void Haptics.selectionAsync().catch(() => undefined); onToggle(); }}
+        className="gap-2 p-4"
+      >
+        <View className="flex-row items-center gap-3">
+          {expanded ? <FolderOpenIcon size={20} /> : <FolderIcon size={20} />}
+          <Text className="flex-1 text-base font-semibold text-foreground" numberOfLines={1}>{item.name}</Text>
+          {item.sessions.some((row) => row.running) ? runningPill() : null}
+          {expanded
+            ? <ChevronUpIcon size={18} color={mutedColor} />
+            : <ChevronRightIcon size={16} color={mutedColor} />}
+        </View>
+        <Text className="text-xs leading-[18px] text-muted" numberOfLines={2}>{item.cwd ?? '未指定工作目录'}</Text>
+        <Text className="text-xs leading-4 text-muted">{item.sessions.length} 个对话</Text>
+      </Pressable>
+      {expanded ? (
+        <Animated.View entering={FadeInDown.duration(150).reduceMotion(ReduceMotion.System)} className="border-t border-border bg-background">
+          {item.sessions.map((row) => (
+            <Pressable key={row.sessionId} accessibilityRole="button" accessibilityLabel={'打开对话 ' + (row.title || '未命名对话')}
+              onPress={() => onOpenSession(row)} className="min-h-16 flex-row items-center gap-3 border-b border-border px-4 py-3 active:bg-surface">
+              <ChatIcon size={16} color={mutedColor} />
+              <View className="flex-1 gap-1">
+                <Text className="text-sm font-medium leading-5 text-foreground" numberOfLines={2}>{row.title?.trim() || '未命名对话'}</Text>
+                <Text className="text-xs leading-4 text-muted">{formatRelativeTime(row.updatedAt)}</Text>
+              </View>
+              {row.running ? runningPill() : null}
+              <ChevronRightIcon size={14} color={mutedColor} />
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" accessibilityLabel={'在项目 ' + item.name + ' 中新建对话'}
+            disabled={creating || !connected} onPress={() => onCreateSession(item)}
+            className="min-h-12 flex-row items-center justify-center gap-2 px-4 py-3 active:bg-surface disabled:opacity-50">
+            <Text className="text-sm font-medium text-primary">新建对话</Text>
+          </Pressable>
+        </Animated.View>
+      ) : null}
+    </Animated.View>
   );
 }
 
@@ -188,52 +252,21 @@ export default function SessionsScreen() {
           ) : undefined
         }
         renderItem={({ item }) => (
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={'项目 ' + item.name + '，' + item.sessions.length + ' 个对话'}
-              accessibilityState={{ expanded: expanded.has(item.id) }}
-              onPress={() => setExpanded((current) => {
-                const next = new Set(current);
-                if (next.has(item.id)) next.delete(item.id);
-                else next.add(item.id);
-                return next;
-              })}
-              className="gap-2 p-4 active:opacity-80"
-            >
-              <View className="flex-row items-center gap-3">
-                {expanded.has(item.id) ? <FolderOpenIcon size={20} /> : <FolderIcon size={20} />}
-                <Text className="flex-1 text-base font-semibold text-foreground" numberOfLines={1}>{item.name}</Text>
-                {item.sessions.some((row) => row.running) ? runningPill() : null}
-                {expanded.has(item.id)
-                  ? <ChevronUpIcon size={18} color={typeof mutedColor === 'string' ? mutedColor : undefined} />
-                  : <ChevronRightIcon size={16} color={typeof mutedColor === 'string' ? mutedColor : undefined} />}
-              </View>
-              <Text className="text-xs leading-[18px] text-muted" numberOfLines={2}>{item.cwd ?? '未指定工作目录'}</Text>
-              <Text className="text-xs leading-4 text-muted">{item.sessions.length} 个对话</Text>
-            </Pressable>
-            {expanded.has(item.id) ? (
-              <View className="border-t border-border bg-background">
-                {item.sessions.map((row) => (
-                  <Pressable key={row.sessionId} accessibilityRole="button" accessibilityLabel={'打开对话 ' + (row.title || '未命名对话')}
-                    onPress={() => openSession(row)} className="min-h-16 flex-row items-center gap-3 border-b border-border px-4 py-3 active:bg-surface">
-                    <ChatIcon size={16} color={typeof mutedColor === 'string' ? mutedColor : undefined} />
-                    <View className="flex-1 gap-1">
-                      <Text className="text-sm font-medium leading-5 text-foreground" numberOfLines={2}>{row.title?.trim() || '未命名对话'}</Text>
-                      <Text className="text-xs leading-4 text-muted">{formatRelativeTime(row.updatedAt)}</Text>
-                    </View>
-                    {row.running ? runningPill() : null}
-                    <ChevronRightIcon size={14} color={typeof mutedColor === 'string' ? mutedColor : undefined} />
-                  </Pressable>
-                ))}
-                <Pressable accessibilityRole="button" accessibilityLabel={'在项目 ' + item.name + ' 中新建对话'}
-                  disabled={creating || !connected} onPress={() => void createSession(item.workspaceId ? { workspaceId: item.workspaceId } : item.cwd ? { cwd: item.cwd } : {})}
-                  className="min-h-12 flex-row items-center justify-center gap-2 px-4 py-3 active:bg-surface disabled:opacity-50">
-                  <Text className="text-sm font-medium text-primary">新建对话</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
+          <ProjectCard
+            item={item}
+            expanded={expanded.has(item.id)}
+            mutedColor={typeof mutedColor === 'string' ? mutedColor : undefined}
+            creating={creating}
+            connected={connected}
+            onToggle={() => setExpanded((current) => {
+              const next = new Set(current);
+              if (next.has(item.id)) next.delete(item.id);
+              else next.add(item.id);
+              return next;
+            })}
+            onOpenSession={openSession}
+            onCreateSession={(project) => void createSession(project.workspaceId ? { workspaceId: project.workspaceId } : project.cwd ? { cwd: project.cwd } : {})}
+          />
         )}
         />
         </BlurTargetView>
