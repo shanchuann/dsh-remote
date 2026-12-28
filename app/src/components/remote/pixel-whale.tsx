@@ -68,7 +68,7 @@ export function PixelWhale({
     return {
       transform: [
         { translateX: -(index % ATLAS_COLUMNS) * size.width },
-        { translateY: top - Math.floor(index / ATLAS_COLUMNS) * frameHeight },
+        { translateY: -Math.floor(index / ATLAS_COLUMNS) * frameHeight },
       ],
     };
   }, [frameHeight, size.width, top]);
@@ -79,23 +79,25 @@ export function PixelWhale({
 
   return (
     <View className={className} style={[{ overflow: 'hidden' }, style]} onLayout={onLayout} pointerEvents="none" accessible={false}>
-      <Animated.Image
-        source={ATLAS}
-        resizeMode="stretch"
-        fadeDuration={0}
-        style={[
-          {
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            width: size.width * ATLAS_COLUMNS,
-            height: frameHeight * Math.ceil(FRAME_COUNT / ATLAS_COLUMNS),
-            opacity: playing ? Math.max(restingOpacity, 0.65) : restingOpacity,
-            tintColor,
-          },
-          animatedStyle,
-        ]}
-      />
+      <View style={{ position: 'absolute', left: 0, top, width: size.width, height: frameHeight, overflow: 'hidden' }}>
+        <Animated.Image
+          source={ATLAS}
+          resizeMode="stretch"
+          fadeDuration={0}
+          style={[
+            {
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: size.width * ATLAS_COLUMNS,
+              height: frameHeight * Math.ceil(FRAME_COUNT / ATLAS_COLUMNS),
+              opacity: playing ? Math.max(restingOpacity, 0.65) : restingOpacity,
+              tintColor,
+            },
+            animatedStyle,
+          ]}
+        />
+      </View>
     </View>
   );
 }

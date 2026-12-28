@@ -958,7 +958,7 @@ export default function RemoteDisplayScreen() {
   if (fullscreen) {
     const message = controlError ?? lastAction;
     return (
-      <ScreenFrame>
+      <View className="flex-1 bg-black">
         <StatusBar hidden />
         <View className="flex-1 justify-center bg-black">
           {renderPreviewCard(true)}
@@ -971,7 +971,7 @@ export default function RemoteDisplayScreen() {
             </View>
           ) : null}
         </View>
-      </ScreenFrame>
+      </View>
     );
   }
 

@@ -5,6 +5,8 @@
 | 记录 | 范围 |
 |---|---|
 | [Android 0.1.29 / Host 0.1.22 发布验证](release-0.1.29-2026-12-24.md) | 0.1.29 APK、0.1.22 点击/DPI Host 发布、npm 核验、桌面 profile 更新与线上点击验证 |
+| [Android 0.1.35 / Host 0.1.26 远程键盘、触摸板与鲸鱼像素动画发布验证](release-0.1.35-2026-12-28.md) | 新远程控制界面、自定义键盘、触摸板、DSH 鲸鱼动画、全屏/剪贴板/静音/快捷动作与发布 |
+| [远程自定义键盘、触摸板和鲸鱼像素动画验证](remote-keyboard-touchpad-whale-2026-12-28.md) | 布局、模拟器端到端、Host worker、API 与局限 |
 | [Android 0.1.34 / Host 0.1.25 文案迁移发布验证](release-0.1.34-2026-12-25.md) | Tailscale→内置 WireGuard 文案迁移发布：0.1.34 APK、0.1.25 Host、npm/GitHub/桌面更新 |
 | [远程访问文案迁移验证](remote-access-copy-2026-12-25.md) | App 连接/设置、Host 配对页/桌面设置、文档、测试与线上核验 |
 | [Android 0.1.33 / Host 0.1.24 发布验证](release-0.1.33-2026-12-25.md) | 完整远程控制发布：0.1.33 APK、0.1.24 Host、npm/GitHub/桌面更新 |
