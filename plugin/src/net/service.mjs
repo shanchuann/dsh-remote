@@ -34,6 +34,14 @@ const DEFAULT_CAPABILITIES = Object.freeze({
   queueActions: false
 });
 
+const SCREEN_KEYS = new Set([
+  "enter", "tab", "escape", "backspace", "delete", "up", "down", "left", "right", "home", "end", "insert", "space", "pageup", "pagedown", "print-screen",
+  "volume-mute", "volume-up", "volume-down", "media-next", "media-prev", "media-play-pause",
+  ...Array.from({ length: 12 }, (_, index) => "f" + (index + 1)),
+  ..."abcdefghijklmnopqrstuvwxyz0123456789"
+]);
+const SCREEN_MODIFIERS = new Set(["ctrl", "alt", "shift", "win"]);
+
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -551,11 +559,57 @@ export class RemoteService {
     if (this.screens === null || this.screens.supported !== true || typeof this.screens.pressKey !== "function") throw apiError("feature-unavailable", "Host 未启用远程按键");
     const id = requireString(screenId, "screenId", 32);
     const key = body?.key;
-    if (typeof key !== "string" || !["enter","tab","escape","backspace","delete","up","down","left","right","home","end"].includes(key)) throw apiError("invalid-argument", "unsupported key");
-    try { await this.screens.pressKey(id, key); return { pressed: true }; }
+    if (typeof key !== "string" || !SCREEN_KEYS.has(key)) throw apiError("invalid-argument", "unsupported key");
+    const modifiers = body?.modifiers === undefined ? [] : body.modifiers;
+    if (!Array.isArray(modifiers) || modifiers.length > 4 || modifiers.some((item) => typeof item !== "string" || !SCREEN_MODIFIERS.has(item)) || new Set(modifiers).size !== modifiers.length) throw apiError("invalid-argument", "modifiers must contain unique ctrl, alt, shift or win");
+    try { await this.screens.pressKey(id, key, modifiers); return { pressed: true }; }
     catch (error) {
       if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
       throw apiError("stream-unavailable", error?.message ?? "无法向电脑发送按键");
+    }
+  }
+
+  /** POST /v1/screens/:id/drag — press, move and release the pointer inside one monitor. */
+  /** POST /v1/screens/:id/move — move the desktop cursor by a relative delta (touchpad). */
+  async moveScreenPointer(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.move !== "function") throw apiError("feature-unavailable", "Host 未启用远程触摸板");
+    const id = requireString(screenId, "screenId", 32);
+    const { dx, dy } = body ?? {};
+    if (!Number.isInteger(dx) || !Number.isInteger(dy) || Math.abs(dx) > 10000 || Math.abs(dy) > 10000 || (dx === 0 && dy === 0)) throw apiError("invalid-argument", "指针位移必须是 -10000 到 10000 的整数，且不能同时为 0");
+    try { await this.screens.move(id, dx, dy); return { moved: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法移动电脑鼠标指针");
+    }
+  }
+
+  /** POST /v1/screens/:id/button — click a mouse button at the current desktop cursor. */
+  async clickAtCursor(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.button !== "function") throw apiError("feature-unavailable", "Host 未启用远程触摸板");
+    const id = requireString(screenId, "screenId", 32);
+    const button = body?.button === undefined ? "left" : body.button;
+    if (button !== "left" && button !== "right" && button !== "middle") throw apiError("invalid-argument", "button must be left, right or middle");
+    try { await this.screens.button(id, button); return { clicked: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法点击电脑鼠标");
+    }
+  }
+
+  /** POST /v1/screens/:id/wheel — send wheel scrolling at the current desktop cursor. */
+  async wheelAtCursor(screenId, body) {
+    if (this.screens === null || this.screens.supported !== true || typeof this.screens.wheel !== "function") throw apiError("feature-unavailable", "Host 未启用远程触摸板");
+    const id = requireString(screenId, "screenId", 32);
+    const deltaY = body?.deltaY === undefined ? 0 : body.deltaY;
+    const deltaX = body?.deltaX === undefined ? 0 : body.deltaX;
+    for (const value of [deltaY, deltaX]) {
+      if (!Number.isInteger(value) || Math.abs(value) > 12000) throw apiError("invalid-argument", "滚动距离必须是 -12000 到 12000 的整数");
+    }
+    if (deltaY === 0 && deltaX === 0) throw apiError("invalid-argument", "滚动距离不能为 0");
+    try { await this.screens.wheel(id, deltaY, deltaX); return { scrolled: true }; }
+    catch (error) {
+      if (error?.code === "invalid-argument") throw apiError("invalid-argument", error.message);
+      throw apiError("stream-unavailable", error?.message ?? "无法滚动电脑页面");
     }
   }
 

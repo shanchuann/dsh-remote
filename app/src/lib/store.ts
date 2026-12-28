@@ -72,6 +72,7 @@ import type {
   PromptImage,
   ScreenInfo,
   ScreenKey,
+  ScreenModifier,
   QueuedPromptUpdate,
   SessionEventPayload,
   SessionRow,
@@ -136,7 +137,13 @@ export interface RemoteActions {
   /** Type Unicode text into the focused Host window. */
   typeScreenText(screenId: string, text: string): Promise<boolean>;
   /** Press a named key in the focused Host window. */
-  pressScreenKey(screenId: string, key: ScreenKey): Promise<boolean>;
+  pressScreenKey(screenId: string, key: ScreenKey, modifiers?: ScreenModifier[]): Promise<boolean>;
+  /** Move the desktop cursor by a relative delta (touchpad). */
+  moveScreenPointer(screenId: string, dx: number, dy: number): Promise<boolean>;
+  /** Click a mouse button at the Host's current cursor. */
+  clickScreenAtCursor(screenId: string, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
+  /** Send wheel scrolling at the Host's current cursor. */
+  wheelScreenAtCursor(screenId: string, deltaY: number, deltaX?: number): Promise<boolean>;
   /** Drag the Host pointer between two screen-local pixels. */
   dragScreen(screenId: string, fromX: number, fromY: number, toX: number, toY: number, button?: 'left' | 'right' | 'middle'): Promise<boolean>;
   /** Send wheel scrolling at a screen-local pixel. */
@@ -833,9 +840,24 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       return result?.typed !== false;
     },
 
-    async pressScreenKey(screenId, key) {
-      const result = await requireClient().pressScreenKey(screenId, key);
+    async pressScreenKey(screenId, key, modifiers = []) {
+      const result = await requireClient().pressScreenKey(screenId, key, modifiers);
       return result?.pressed !== false;
+    },
+
+    async moveScreenPointer(screenId, dx, dy) {
+      const result = await requireClient().moveScreenPointer(screenId, dx, dy);
+      return result?.moved !== false;
+    },
+
+    async clickScreenAtCursor(screenId, button = 'left') {
+      const result = await requireClient().clickScreenAtCursor(screenId, button);
+      return result?.clicked !== false;
+    },
+
+    async wheelScreenAtCursor(screenId, deltaY, deltaX = 0) {
+      const result = await requireClient().wheelScreenAtCursor(screenId, deltaY, deltaX);
+      return result?.scrolled !== false;
     },
 
     async dragScreen(screenId, fromX, fromY, toX, toY, button = 'left') {

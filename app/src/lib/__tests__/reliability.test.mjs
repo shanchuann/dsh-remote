@@ -574,9 +574,34 @@ test('typeScreenText and pressScreenKey forward remote keyboard input to the Hos
   assert.equal(await h.actions.typeScreenText('screen-0', '你好 DSH'), true);
   assert.deepEqual(typed[0], ['screen-0', '你好 DSH']);
   assert.equal(await h.actions.pressScreenKey('screen-0', 'enter'), true);
-  assert.deepEqual(keys[0], ['screen-0', 'enter']);
+  assert.deepEqual(keys[0], ['screen-0', 'enter', []]);
   h.FakeClient.latest.pressScreenKey = async () => ({ pressed: false });
   assert.equal(await h.actions.pressScreenKey('screen-0', 'tab'), false);
+});
+
+test('modifier shortcuts and touchpad actions forward to the Host', async () => {
+  const h = harness(); await h.actions.restore();
+  const keys = []; const moved = []; const clicked = []; const wheels = [];
+  h.FakeClient.latest.pressScreenKey = async (...args) => { keys.push(args); return { pressed: true }; };
+  h.FakeClient.latest.moveScreenPointer = async (...args) => { moved.push(args); return { moved: true }; };
+  h.FakeClient.latest.clickScreenAtCursor = async (...args) => { clicked.push(args); return { clicked: true }; };
+  h.FakeClient.latest.wheelScreenAtCursor = async (...args) => { wheels.push(args); return { scrolled: true }; };
+  assert.equal(await h.actions.pressScreenKey('screen-0', 'c', ['ctrl', 'shift']), true);
+  assert.deepEqual(keys[0], ['screen-0', 'c', ['ctrl', 'shift']]);
+  assert.equal(await h.actions.pressScreenKey('screen-0', 'volume-mute'), true);
+  assert.deepEqual(keys[1], ['screen-0', 'volume-mute', []]);
+  assert.equal(await h.actions.moveScreenPointer('screen-0', 24, -13), true);
+  assert.deepEqual(moved[0], ['screen-0', 24, -13]);
+  assert.equal(await h.actions.clickScreenAtCursor('screen-0', 'right'), true);
+  assert.deepEqual(clicked[0], ['screen-0', 'right']);
+  assert.equal(await h.actions.wheelScreenAtCursor('screen-0', -240), true);
+  assert.deepEqual(wheels[0], ['screen-0', -240, 0]);
+  h.FakeClient.latest.moveScreenPointer = async () => ({ moved: false });
+  h.FakeClient.latest.clickScreenAtCursor = async () => ({ clicked: false });
+  h.FakeClient.latest.wheelScreenAtCursor = async () => ({ scrolled: false });
+  assert.equal(await h.actions.moveScreenPointer('screen-0', 1, 1), false);
+  assert.equal(await h.actions.clickScreenAtCursor('screen-0'), false);
+  assert.equal(await h.actions.wheelScreenAtCursor('screen-0', 120), false);
 });
 
 test('dragScreen and scrollScreen forward pointer gestures to the Host', async () => {

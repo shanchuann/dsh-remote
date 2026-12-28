@@ -224,7 +224,8 @@ export interface QueuedPrompt {
 
 /** Local edit or guide (steer) action for a queued prompt. */
 export type QueuedPromptUpdate = { kind: 'edit'; text: string } | { kind: 'steer' } | { kind: 'remove' };
-export type ScreenKey = 'enter' | 'tab' | 'escape' | 'backspace' | 'delete' | 'up' | 'down' | 'left' | 'right' | 'home' | 'end';
+export type ScreenModifier = 'ctrl' | 'alt' | 'shift' | 'win';
+export type ScreenKey = 'enter' | 'tab' | 'escape' | 'backspace' | 'delete' | 'up' | 'down' | 'left' | 'right' | 'home' | 'end' | 'insert' | 'space' | 'pageup' | 'pagedown' | 'print-screen' | 'volume-mute' | 'volume-up' | 'volume-down' | 'media-next' | 'media-prev' | 'media-play-pause' | 'f1' | 'f2' | 'f3' | 'f4' | 'f5' | 'f6' | 'f7' | 'f8' | 'f9' | 'f10' | 'f11' | 'f12' | 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l' | 'm' | 'n' | 'o' | 'p' | 'q' | 'r' | 's' | 't' | 'u' | 'v' | 'w' | 'x' | 'y' | 'z' | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 export type PointerButton = 'left' | 'right' | 'middle';
 
 /** Live session state (protocol 3.5 / SSE session.state). */

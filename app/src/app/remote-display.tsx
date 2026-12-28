@@ -1,10 +1,13 @@
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Image,
   Keyboard,
   type GestureResponderEvent,
@@ -31,9 +34,17 @@ import {
   ScanIcon,
   SettingsIcon,
   TerminalIcon,
-  VoiceIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  PaperclipIcon,
+  ToolIcon,
+  Volume2Icon,
+  VolumeXIcon,
 } from '../components/common/icons';
 import { ScreenFrame } from '../components/common/screen';
+import { PixelWhale } from '../components/remote/pixel-whale';
+import { RemoteKeyboard } from '../components/remote/remote-keyboard';
+import { RemoteTouchpad } from '../components/remote/remote-touchpad';
 import {
   Menu,
   MenuContent,
@@ -47,7 +58,7 @@ import { describeError } from '../lib/errors';
 import { loadReminders, setReminder, useReminders } from '../lib/reminders';
 import { getActiveToken, useRemoteStore } from '../lib/store';
 import { screenPointForTap } from '../lib/screen-input';
-import type { Approval, ScreenInfo, ScreenKey } from '../lib/types';
+import type { Approval, ScreenInfo, ScreenKey, ScreenModifier } from '../lib/types';
 import { cancelVoice, refreshVoice, startVoice, stopVoice, useVoice, voicePermissionPending } from '../lib/voice';
 
 type ControlMode = 'control' | 'scroll' | 'view';
@@ -74,23 +85,6 @@ const LONG_PRESS_MS = 500;
 const SCROLL_NOTCH_PAGE_PX = 34;
 
 const MODE_LABEL: Record<ControlMode, string> = { control: '触控', scroll: '滚动', view: '仅查看' };
-const MODE_BADGE: Record<ControlMode, string> = { control: '触控中', scroll: '滚动中', view: '仅查看' };
-const MODE_TITLE: Record<ControlMode, string> = {
-  control: '点按屏幕控制电脑',
-  scroll: '上下滑动滚动页面',
-  view: '仅查看电脑画面',
-};
-
-const REMOTE_KEYS: readonly { key: ScreenKey; label: string }[] = [
-  { key: 'tab', label: 'Tab' },
-  { key: 'escape', label: 'Esc' },
-  { key: 'enter', label: 'Enter' },
-  { key: 'backspace', label: '⌫' },
-  { key: 'left', label: '←' },
-  { key: 'up', label: '↑' },
-  { key: 'down', label: '↓' },
-  { key: 'right', label: '→' },
-];
 
 function monitorLabel(screen: ScreenInfo, index: number): string {
   return screen.primary ? '主显示器' : '显示器 ' + (index + 1);
@@ -130,8 +124,10 @@ export default function RemoteDisplayScreen() {
   const [controlMode, setControlMode] = useState<ControlMode>('control');
   const [showHelp, setShowHelp] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [keyboardText, setKeyboardText] = useState('');
-  const [keyboardBusy, setKeyboardBusy] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [clipboardBusy, setClipboardBusy] = useState(false);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [whalePlaySignal, setWhalePlaySignal] = useState(0);
   const [controlError, setControlError] = useState<string | undefined>();
   const [lastAction, setLastAction] = useState<string | undefined>();
   const [refreshing, setRefreshing] = useState(false);
@@ -298,6 +294,15 @@ export default function RemoteDisplayScreen() {
     return () => clearTimeout(timer);
   }, [controlError]);
 
+  useEffect(() => {
+    if (!fullscreen) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setFullscreen(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [fullscreen]);
+
   const pendingSlot: FrameSlot = activeSlot === 0 ? 1 : 0;
   const hasPendingFrame = settledSeq !== frameSeq && frameUri !== undefined;
   const slotUri0 = pendingSlot === 0 && hasPendingFrame ? frameUri : slotUris[0];
@@ -352,9 +357,7 @@ export default function RemoteDisplayScreen() {
     setFrameSeq((value) => value + 1);
   };
 
-  const scrollToBottom = useCallback(() => {
-    scrollRef.current?.scrollToEnd({ animated: true });
-  }, []);
+
 
   const handlePreviewLayout = useCallback((event: LayoutChangeEvent) => {
     previewSize.current = {
@@ -595,41 +598,106 @@ export default function RemoteDisplayScreen() {
     }
     setControlError(undefined);
     setKeyboardOpen(true);
-    setTimeout(scrollToBottom, 180);
+    setWhalePlaySignal((signal) => signal + 1);
   };
 
-  const submitKeyboardText = async () => {
-    const text = keyboardText.trim();
-    if (!text || keyboardBusy || !selected || !inputEnabled) return;
-    setKeyboardBusy(true);
+  const sendKeyboardText = async (text: string): Promise<void> => {
+    if (!selected || !inputEnabled || text.length === 0) return;
     setControlError(undefined);
     try {
       const accepted = await actions.typeScreenText(selected.id, text);
-      if (!accepted) { setControlError('Host 未接受这次文字输入'); return; }
-      setKeyboardText('');
+      if (!accepted) { setControlError('Host 未接受文字输入'); return; }
       setLastAction('已向电脑输入文字');
-      if (hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined);
     } catch (cause) {
       setControlError(explainActionError(cause, '输入文字'));
-    } finally {
-      setKeyboardBusy(false);
     }
   };
 
-  const pressRemoteKey = async (key: ScreenKey) => {
-    if (keyboardBusy || !selected || !inputEnabled) return;
-    setKeyboardBusy(true);
+  const sendKeyboardKey = async (key: ScreenKey, modifiers: ScreenModifier[] = []): Promise<void> => {
+    if (!selected || !inputEnabled) return;
     setControlError(undefined);
     try {
-      const accepted = await actions.pressScreenKey(selected.id, key);
+      const accepted = await actions.pressScreenKey(selected.id, key, modifiers);
       if (!accepted) { setControlError('Host 未接受这个按键'); return; }
-      const item = REMOTE_KEYS.find((entry) => entry.key === key);
-      setLastAction('已发送按键 ' + (item?.label ?? key));
+      setLastAction('已发送按键 ' + [...modifiers, key].join('+'));
     } catch (cause) {
       setControlError(explainActionError(cause, '发送按键'));
-    } finally {
-      setKeyboardBusy(false);
     }
+  };
+
+  const movePointerRelative = async (dx: number, dy: number): Promise<void> => {
+    if (!selected || !inputEnabled) return;
+    try {
+      const accepted = await actions.moveScreenPointer(selected.id, dx, dy);
+      if (!accepted) setControlError('Host 未接受触摸板移动');
+    } catch (cause) {
+      setControlError(explainActionError(cause, '移动鼠标'));
+    }
+  };
+
+  const clickPointerAtCursor = async (button: 'left' | 'right'): Promise<void> => {
+    if (!selected || !inputEnabled) return;
+    setControlError(undefined);
+    if (hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined);
+    try {
+      const accepted = await actions.clickScreenAtCursor(selected.id, button);
+      if (!accepted) { setControlError('Host 未接受触摸板点击'); return; }
+      setLastAction(button === 'right' ? '触摸板：右键点击' : '触摸板：左键点击');
+    } catch (cause) {
+      setControlError(explainActionError(cause, '触摸板点击'));
+    }
+  };
+
+  const wheelAtCursor = async (deltaY: number, deltaX = 0): Promise<void> => {
+    if (!selected || !inputEnabled) return;
+    setControlError(undefined);
+    try {
+      const accepted = await actions.wheelScreenAtCursor(selected.id, deltaY, deltaX);
+      if (!accepted) { setControlError('Host 未接受触摸板滚动'); return; }
+      setLastAction('已滚动电脑页面');
+    } catch (cause) {
+      setControlError(explainActionError(cause, '触摸板滚动'));
+    }
+  };
+
+  const pasteClipboardText = async (): Promise<void> => {
+    if (!selected || !inputEnabled || clipboardBusy) return;
+    setClipboardBusy(true);
+    setControlError(undefined);
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (!text || text.trim().length === 0) { setControlError('手机剪贴板为空'); return; }
+      if (text.length > 2000) { setControlError('剪贴板文字超过 2000 个字符，请分段粘贴'); return; }
+      const accepted = await actions.typeScreenText(selected.id, text);
+      if (!accepted) { setControlError('Host 未接受剪贴板文字'); return; }
+      setLastAction('已将剪贴板文字输入到电脑');
+      if (hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined);
+    } catch (cause) {
+      setControlError(explainActionError(cause, '粘贴剪贴板文字'));
+    } finally {
+      setClipboardBusy(false);
+    }
+  };
+
+  const toggleHostMute = async (): Promise<void> => {
+    if (!selected || !inputEnabled) return;
+    setControlError(undefined);
+    try {
+      const accepted = await actions.pressScreenKey(selected.id, 'volume-mute');
+      if (!accepted) { setControlError('Host 未接受静音按键'); return; }
+      setAudioMuted((value) => !value);
+      setLastAction(audioMuted ? '已取消电脑静音' : '已切换电脑静音');
+    } catch (cause) {
+      setControlError(explainActionError(cause, '切换电脑静音'));
+    }
+  };
+
+  const toggleFullscreen = (): void => {
+    Keyboard.dismiss();
+    setKeyboardOpen(false);
+    const next = !fullscreen;
+    setFullscreen(next);
+    if (next) setWhalePlaySignal((signal) => signal + 1);
   };
 
   const beginVoiceInput = async () => {
@@ -780,71 +848,8 @@ export default function RemoteDisplayScreen() {
       ? (voiceSlidingCancel ? '松开取消' : '松开发送')
       : '按住说话';
 
-  return (
-    <ScreenFrame>
-      <ScrollView
-        ref={scrollRef}
-        className="flex-1"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: 12 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View className="flex-row items-center justify-between gap-2 px-4 pb-2 pt-2">
-          <Text numberOfLines={1} className="shrink text-[24px] font-semibold text-foreground">远程控制</Text>
-          <View className="flex-row items-center gap-0.5">
-            <Button size="icon" variant="ghost" icon={ClockIcon} accessibilityLabel={refreshing ? '正在刷新画面' : '刷新屏幕画面'} disabled={refreshing || !connected} className="h-11 w-11 rounded-full" onPress={handleRefresh} />
-            <Button size="icon" variant="ghost" icon={ScanIcon} accessibilityLabel="重新检测显示器" disabled={scanBusy || !connected} className="h-11 w-11 rounded-full" onPress={retry} />
-            <Button size="icon" variant="ghost" icon={SettingsIcon} accessibilityLabel="打开设置" className="h-11 w-11 rounded-full" onPress={() => router.push('/settings')} />
-          </View>
-        </View>
-
-        <View className="flex-row items-center justify-between gap-3 px-4 pb-3">
-          <Menu>
-            <MenuTrigger accessibilityLabel="选择操作模式">
-              <View className="flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-2">
-                <TerminalIcon size={16} color={foreground} />
-                <Text className="text-[13px] font-medium text-foreground">{MODE_LABEL[controlMode]}</Text>
-                <ChevronDownIcon size={14} color={muted} />
-              </View>
-            </MenuTrigger>
-            <MenuContent align="start" width={244}>
-              <MenuRadioGroup value={controlMode} onValueChange={(value) => changeMode(value as ControlMode)}>
-                <MenuRadioItem value="control" description="点按左键 · 长按右键 · 拖动">触控</MenuRadioItem>
-                <MenuRadioItem value="scroll" description="上下滑动滚动电脑页面">滚动</MenuRadioItem>
-                <MenuRadioItem value="view" description="只看画面，不发送操作">仅查看</MenuRadioItem>
-              </MenuRadioGroup>
-              <MenuSeparator />
-              <MenuItem onSelect={() => setShowHelp((value) => !value)}>{showHelp ? '隐藏操作说明' : '操作说明'}</MenuItem>
-            </MenuContent>
-          </Menu>
-
-          <View className="min-w-0 flex-1 items-end">
-            <Menu>
-              <MenuTrigger accessibilityLabel="选择显示器" disabled={!supported || !connected || screens.length === 0}>
-                <View className="max-w-full flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-2">
-                  <MonitorIcon size={16} color={foreground} />
-                  <Text numberOfLines={1} className="max-w-[150px] text-[13px] font-medium text-foreground">
-                    {selected ? monitorLabel(selected, selectedIndex) : '显示器'}
-                  </Text>
-                  <ChevronDownIcon size={14} color={muted} />
-                </View>
-              </MenuTrigger>
-              <MenuContent align="end" width={250}>
-                <MenuRadioGroup value={selectedId ?? ''} onValueChange={chooseScreen}>
-                  {screens.map((screen, index) => (
-                    <MenuRadioItem key={screen.id} value={screen.id} description={screen.width + ' × ' + screen.height}>
-                      {monitorLabel(screen, index)}
-                    </MenuRadioItem>
-                  ))}
-                </MenuRadioGroup>
-                <MenuSeparator />
-                <MenuItem onSelect={retry}>刷新显示器</MenuItem>
-              </MenuContent>
-            </Menu>
-          </View>
-        </View>
-
-        <View className="mx-4 overflow-hidden rounded-[20px] border border-border-strong bg-black" style={{ aspectRatio }}>
+  const renderPreviewCard = (immersive: boolean) => (
+    <View className={(immersive ? 'mx-0' : 'mx-4') + ' overflow-hidden rounded-[20px] border border-border-strong bg-black'} style={{ aspectRatio }}>
           {!supported ? (
             <View className="flex-1 items-center justify-center gap-2 px-8">
               <Text className="text-base font-medium text-white">电脑端 Host 插件不支持远程屏幕</Text>
@@ -937,158 +942,223 @@ export default function RemoteDisplayScreen() {
               ) : null}
             </View>
           )}
-        </View>
 
-        <View className="mx-4 mt-2 min-h-[18px] justify-center">
-          {controlError !== undefined ? (
-            <View className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2">
-              <Text className="text-xs leading-5 text-destructive">{controlError}</Text>
+    </View>
+  );
+
+  const quickActions: { label: string; key: ScreenKey; modifiers: ScreenModifier[] }[] = [
+    { label: '复制  Ctrl+C', key: 'c', modifiers: ['ctrl'] },
+    { label: '粘贴  Ctrl+V', key: 'v', modifiers: ['ctrl'] },
+    { label: '撤销  Ctrl+Z', key: 'z', modifiers: ['ctrl'] },
+    { label: '全选  Ctrl+A', key: 'a', modifiers: ['ctrl'] },
+    { label: '切换窗口  Alt+Tab', key: 'tab', modifiers: ['alt'] },
+    { label: '显示桌面  Win+D', key: 'd', modifiers: ['win'] },
+  ];
+
+  if (fullscreen) {
+    const message = controlError ?? lastAction;
+    return (
+      <ScreenFrame>
+        <StatusBar hidden />
+        <View className="flex-1 justify-center bg-black">
+          {renderPreviewCard(true)}
+          <View className="absolute right-3 top-3">
+            <Button size="icon" variant="secondary" icon={MinimizeIcon} accessibilityLabel="退出全屏" className="h-11 w-11 rounded-full" onPress={toggleFullscreen} />
+          </View>
+          {message ? (
+            <View pointerEvents="none" className="absolute bottom-5 left-5 right-5 rounded-2xl bg-black/75 px-4 py-2">
+              <Text className="text-center text-xs text-white">{message}</Text>
             </View>
-          ) : lastAction !== undefined ? (
-            <Text className="text-xs leading-5 text-muted" numberOfLines={2}>{lastAction}</Text>
           ) : null}
         </View>
+      </ScreenFrame>
+    );
+  }
 
-        <View className="mx-4 mt-2 flex-row items-center gap-2">
-          <Button
-            size="sm"
-            variant={keyboardOpen ? 'primary' : 'secondary'}
-            startIcon={KeyboardIcon}
-            onPress={toggleKeyboard}
-            accessibilityLabel={keyboardOpen ? '收起手机输入法' : '打开手机输入法'}
-            className="flex-1 justify-center"
-          >
-            手机输入法
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            startIcon={BellIcon}
-            onPress={() => setReminderOpen(true)}
-            accessibilityLabel="需要我时提醒设置"
-            className="flex-1 justify-center"
-          >
-            提醒设置
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            startIcon={ClockIcon}
-            disabled={refreshing || !connected}
-            onPress={handleRefresh}
-            accessibilityLabel="刷新屏幕画面"
-            className="flex-1 justify-center"
-          >
-            {refreshing ? '刷新中…' : '刷新画面'}
-          </Button>
+  return (
+    <ScreenFrame>
+      <StatusBar hidden={false} />
+      <ScrollView
+        ref={scrollRef}
+        className="flex-1"
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 4 }}
+        showsVerticalScrollIndicator={false}
+        scrollEnabled={!keyboardOpen}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View className="flex-row items-center justify-between gap-2 px-4 pb-1 pt-2">
+          <Text numberOfLines={1} className="shrink text-[24px] font-semibold text-foreground">远程控制</Text>
+          <View className="flex-row items-center gap-0.5">
+            <Button size="icon" variant={keyboardOpen ? 'secondary' : 'ghost'} icon={KeyboardIcon} accessibilityLabel={keyboardOpen ? '收起自定义键盘' : '打开自定义键盘'} className="h-11 w-11 rounded-full" onPress={toggleKeyboard} />
+            <Button size="icon" variant="ghost" icon={ClockIcon} accessibilityLabel={refreshing ? '正在刷新画面' : '刷新屏幕画面'} disabled={refreshing || !connected} className="h-11 w-11 rounded-full" onPress={handleRefresh} />
+            <Button size="icon" variant="ghost" icon={ScanIcon} accessibilityLabel="重新检测显示器" disabled={scanBusy || !connected} className="h-11 w-11 rounded-full" onPress={retry} />
+            <Button size="icon" variant="ghost" icon={SettingsIcon} accessibilityLabel="打开设置" className="h-11 w-11 rounded-full" onPress={() => router.push('/settings')} />
+          </View>
+        </View>
+
+        <View className="flex-row items-center justify-between gap-3 px-4 pb-2">
+          <Menu>
+            <MenuTrigger accessibilityLabel="选择操作模式">
+              <View className="flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-2">
+                <TerminalIcon size={16} color={foreground} />
+                <Text className="text-[13px] font-medium text-foreground">{MODE_LABEL[controlMode]}</Text>
+                <ChevronDownIcon size={14} color={muted} />
+              </View>
+            </MenuTrigger>
+            <MenuContent align="start" width={244}>
+              <MenuRadioGroup value={controlMode} onValueChange={(value) => changeMode(value as ControlMode)}>
+                <MenuRadioItem value="control" description="点按左键 · 长按右键 · 拖动">触控</MenuRadioItem>
+                <MenuRadioItem value="scroll" description="上下滑动滚动电脑页面">滚动</MenuRadioItem>
+                <MenuRadioItem value="view" description="只看画面，不发送操作">仅查看</MenuRadioItem>
+              </MenuRadioGroup>
+              <MenuSeparator />
+              <MenuItem onSelect={() => setShowHelp((value) => !value)}>{showHelp ? '隐藏操作说明' : '操作说明'}</MenuItem>
+              <MenuItem onSelect={() => setReminderOpen(true)}>需要我时提醒</MenuItem>
+            </MenuContent>
+          </Menu>
+
+          <View className="min-w-0 flex-1 items-end">
+            <Menu>
+              <MenuTrigger accessibilityLabel="选择显示器" disabled={!supported || !connected || screens.length === 0}>
+                <View className="max-w-full flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-2">
+                  <MonitorIcon size={16} color={foreground} />
+                  <Text numberOfLines={1} className="max-w-[150px] text-[13px] font-medium text-foreground">
+                    {selected ? monitorLabel(selected, selectedIndex) : '显示器'}
+                  </Text>
+                  <ChevronDownIcon size={14} color={muted} />
+                </View>
+              </MenuTrigger>
+              <MenuContent align="end" width={250}>
+                <MenuRadioGroup value={selectedId ?? ''} onValueChange={chooseScreen}>
+                  {screens.map((screen, index) => (
+                    <MenuRadioItem key={screen.id} value={screen.id} description={screen.width + ' × ' + screen.height}>
+                      {monitorLabel(screen, index)}
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
+                <MenuSeparator />
+                <MenuItem onSelect={retry}>刷新显示器</MenuItem>
+              </MenuContent>
+            </Menu>
+          </View>
+        </View>
+
+        {renderPreviewCard(false)}
+
+        <View className="mx-4 mt-1 min-h-[18px] justify-center">
+          {controlError !== undefined ? (
+            <View className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-1.5">
+              <Text className="text-xs leading-5 text-destructive">{controlError}</Text>
+            </View>
+          ) : (
+            <Text className="text-xs leading-5 text-muted" numberOfLines={1}>{lastAction ?? subtitle}</Text>
+          )}
+        </View>
+
+        <View className="relative mt-1 h-11 flex-row items-center justify-between px-3">
+          <View className="flex-row items-center gap-0.5">
+            {keyboardOpen ? (
+              <Button size="icon" variant="secondary" icon={KeyboardIcon} accessibilityLabel="收起自定义键盘" className="h-10 w-10 rounded-full" onPress={toggleKeyboard} />
+            ) : null}
+            <Button size="icon" variant="ghost" icon={fullscreen ? MinimizeIcon : MaximizeIcon} accessibilityLabel={fullscreen ? '退出全屏' : '全屏查看'} className="h-10 w-10 rounded-full" onPress={toggleFullscreen} />
+            <Button size="icon" variant="ghost" icon={PaperclipIcon} accessibilityLabel={clipboardBusy ? '正在读取剪贴板' : '粘贴手机剪贴板文字到电脑'} disabled={clipboardBusy || !inputEnabled} className="h-10 w-10 rounded-full" onPress={() => void pasteClipboardText()} />
+            <View pointerEvents="none" className="h-1 w-12 rounded-full bg-border" />
+            <Button size="icon" variant="ghost" icon={audioMuted ? VolumeXIcon : Volume2Icon} accessibilityLabel={audioMuted ? '取消电脑静音' : '静音电脑'} className="h-10 w-10 rounded-full" onPress={() => void toggleHostMute()} />
+            <Menu>
+              <MenuTrigger accessibilityLabel="远程快捷操作">
+                <View className="h-10 w-10 items-center justify-center rounded-full">
+                  <ToolIcon size={20} color={foreground} />
+                </View>
+              </MenuTrigger>
+              <MenuContent align="end" width={230}>
+                {quickActions.map((item) => (
+                  <MenuItem key={item.label} disabled={!inputEnabled} onSelect={() => void sendKeyboardKey(item.key, item.modifiers)}>{item.label}</MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuItem onSelect={() => setReminderOpen(true)}>需要我时提醒</MenuItem>
+                <MenuItem onSelect={() => setShowHelp((value) => !value)}>{showHelp ? '隐藏操作说明' : '操作说明'}</MenuItem>
+              </MenuContent>
+            </Menu>
+          </View>
         </View>
 
         {keyboardOpen ? (
-          <View className="mx-4 mb-3 mt-3 rounded-[28px] border border-border bg-surface">
-            <View className="p-4">
-              <View className="flex-row items-center justify-between gap-3">
-                <View className="flex-row items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5">
-                  <KeyboardIcon size={16} color={muted} />
-                  <Text className="text-xs font-medium text-foreground">手机输入法</Text>
-                </View>
-                <Button size="icon" variant="ghost" icon={CloseIcon} accessibilityLabel="收起手机输入法" className="h-9 w-9 rounded-full" onPress={() => { Keyboard.dismiss(); setKeyboardOpen(false); }} />
-              </View>
-              <Text className="mt-3 text-xs leading-5 text-muted">先点按屏幕让电脑窗口获得焦点，再输入文字或点击按键发送到电脑。</Text>
-              <View className="mt-3 flex-row items-center gap-2">
-                <TextInput
-                  value={keyboardText}
-                  onChangeText={setKeyboardText}
-                  editable={inputEnabled && !keyboardBusy}
-                  placeholder={inputEnabled ? '输入要发送到电脑的文字' : '仅查看模式下不发送输入'}
-                  placeholderTextColor={muted}
-                  returnKeyType="send"
-                  onSubmitEditing={() => void submitKeyboardText()}
-                  onFocus={scrollToBottom}
-                  accessibilityLabel="要发送到电脑的文字"
-                  className="min-h-12 flex-1 rounded-full border border-border-strong bg-background px-4 text-sm text-foreground"
-                />
-                <Button size="icon" variant="primary" icon={ArrowUpIcon} accessibilityLabel="发送文字到电脑" disabled={keyboardBusy || keyboardText.trim().length === 0 || !inputEnabled} onPress={() => void submitKeyboardText()} className="h-11 w-11 rounded-full" />
-              </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-3" contentContainerStyle={{ gap: 8 }}>
-                {REMOTE_KEYS.map((item) => (
-                  <Button key={item.key} size="sm" variant="secondary" disabled={keyboardBusy || !inputEnabled} onPress={() => void pressRemoteKey(item.key)} accessibilityLabel={'发送按键 ' + item.label} className="min-h-9 rounded-full px-3">
-                    {item.label}
-                  </Button>
-                ))}
-              </ScrollView>
-            </View>
+          <View className="flex-1">
+            <RemoteKeyboard disabled={!inputEnabled} onText={sendKeyboardText} onKey={sendKeyboardKey} />
+            <RemoteTouchpad
+              disabled={!inputEnabled}
+              onMove={movePointerRelative}
+              onClick={clickPointerAtCursor}
+              onWheel={wheelAtCursor}
+              onActivity={() => setWhalePlaySignal((signal) => signal + 1)}
+              whalePlaySignal={whalePlaySignal}
+              tintColor={foreground}
+            />
           </View>
         ) : (
-          <View className="mx-4 mb-3 mt-3 rounded-[28px] border border-border bg-surface">
-            <View className="p-4">
-              <View className="flex-row items-start justify-between gap-3">
-                <View className="min-w-0 flex-1">
-                  <Text className="text-[21px] font-semibold leading-7 text-foreground">{MODE_TITLE[controlMode]}</Text>
-                  <Text className="mt-1 text-xs leading-5 text-muted">{subtitle}</Text>
-                </View>
-                <View className={'rounded-full border px-3 py-1 ' + (controlMode === 'view' ? 'border-border bg-background' : 'border-primary/30 bg-primary/10')}>
-                  <Text className={'text-[11px] font-medium ' + (controlMode === 'view' ? 'text-muted' : 'text-primary')}>{MODE_BADGE[controlMode]}</Text>
-                </View>
-              </View>
-              <Text className="mt-3 text-[13px] leading-5 text-muted">{helpText}</Text>
-              {showHelp ? (
-                <View className="mt-3 gap-1 rounded-2xl border border-border bg-background px-3 py-3">
-                  <Text className="text-xs leading-5 text-foreground">· 触控：点按左键，长按右键，按住拖动可拖拽窗口或选择文字</Text>
-                  <Text className="text-xs leading-5 text-foreground">· 滚动：切换到「滚动」后在画面上上下滑动滚轮</Text>
-                  <Text className="text-xs leading-5 text-foreground">· 键盘/语音：先点按屏幕让电脑窗口获得焦点，再输入文字或按键</Text>
-                  <Text className="text-xs leading-5 text-foreground">· 仅查看：只接收画面，不发送任何输入</Text>
-                </View>
-              ) : null}
+          <View className="mx-4 mb-1 mt-1 flex-1">
+            <View className="min-h-[140px] flex-1">
+              <Pressable accessibilityRole="button" accessibilityLabel="鲸鱼像素动画，点按播放" onPress={() => setWhalePlaySignal((signal) => signal + 1)} className="absolute inset-0">
+                <PixelWhale className="flex-1" autoPlay playSignal={whalePlaySignal} tintColor={foreground} restingOpacity={0.4} />
+              </Pressable>
               {hostNeedsUpdate ? (
-                <View className="mt-3 rounded-2xl border border-border bg-background px-3 py-2.5">
-                  <Text className="text-[11px] leading-5 text-muted">电脑端 Host 插件版本较旧（当前 {host?.pluginVersion ?? '未知'}）。新版触控、拖动、滚动与语音文字需要更新电脑端 DSH Remote Host 插件；按钮仍会尝试发送并显示错误。</Text>
+                <Text pointerEvents="none" className="absolute left-0 right-0 top-0 text-center text-[11px] leading-4 text-muted">
+                  电脑端 Host 插件版本较旧，部分输入功能可能不可用
+                </Text>
+              ) : null}
+              {showHelp ? (
+                <View className="absolute left-0 right-0 top-0 gap-1 rounded-2xl border border-border bg-surface px-3 py-2.5">
+                  <Text className="text-xs leading-5 text-foreground">· {helpText}</Text>
+                  <Text className="text-xs leading-5 text-foreground">· 本地摇杆手势：点按左键，长按右键，按住拖动可拖拽</Text>
+                  <Text className="text-xs leading-5 text-foreground">· 滚动模式：在画面上上下滑动发送滚轮</Text>
+                  <Text className="text-xs leading-5 text-foreground">· 键盘：中/英可切换系统输入法；修饰键可与字母、方向键和 Fn 组合</Text>
+                  <Text className="text-xs leading-5 text-foreground">· 触摸板：单指滑动移动指针，点按左键，双指滑动滚轮，双指轻点右键</Text>
                 </View>
               ) : null}
-
-              <View className="mt-4">
-                {voiceDraft !== undefined ? (
-                  <View className="mb-3 rounded-2xl border border-border bg-background px-3 py-3">
-                    <TextInput
-                      multiline
-                      value={voiceDraft}
-                      onChangeText={setVoiceDraft}
-                      editable={!voiceSending}
-                      accessibilityLabel="核对语音转写文字，可修改后发送"
-                      className="max-h-28 p-0 text-sm leading-5 text-foreground"
-                    />
-                    <View className="mt-2 flex-row items-center justify-between gap-2">
-                      <Text className="text-[11px] text-muted">核对后点箭头发送到电脑</Text>
-                      <View className="flex-row items-center gap-2">
-                        <Button size="icon" variant="ghost" icon={CloseIcon} accessibilityLabel="放弃语音文字" disabled={voiceSending} onPress={() => setVoiceDraft(undefined)} className="h-9 w-9 rounded-full" />
-                        <Button size="icon" variant="primary" icon={ArrowUpIcon} accessibilityLabel="发送语音文字到电脑" disabled={voiceSending || voiceDraft.trim().length === 0 || !inputEnabled} onPress={() => void submitVoiceDraft()} className="h-10 w-10 rounded-full" />
-                      </View>
-                    </View>
-                  </View>
-                ) : null}
-                <Button
-                  variant="primary"
-                  size="lg"
-                  startIcon={VoiceIcon}
-                  disabled={!inputEnabled || voiceRecognizing || voiceSending}
-                  onPressIn={handleVoicePressIn}
-                  onPressOut={handleVoicePressOut}
-                  onTouchMove={handleVoiceTouchMove}
-                  accessibilityLabel="按住说话，松手后核对发送到电脑，上滑取消"
-                  className="w-full justify-center"
-                >
-                  {voiceButtonLabel}
-                </Button>
-                <Text className="mt-2 text-center text-[11px] leading-4 text-muted">
-                  {!connected
-                    ? '连接电脑后可使用语音输入'
-                    : controlMode === 'view'
-                      ? '仅查看模式下不发送语音文字'
-                      : voiceSlidingCancel
-                        ? '松手即取消本次录音'
-                        : '先点按屏幕聚焦电脑窗口；按住说话，松手核对，上滑取消'}
-                </Text>
-              </View>
             </View>
+
+            {voiceDraft !== undefined ? (
+              <View className="mt-1 rounded-2xl border border-border bg-surface px-3 py-2.5">
+                <TextInput
+                  multiline
+                  value={voiceDraft}
+                  onChangeText={setVoiceDraft}
+                  editable={!voiceSending}
+                  accessibilityLabel="核对语音转写文字，可修改后发送"
+                  className="max-h-24 p-0 text-sm leading-5 text-foreground"
+                />
+                <View className="mt-1.5 flex-row items-center justify-between gap-2">
+                  <Text className="text-[11px] text-muted">核对后点箭头发送到电脑</Text>
+                  <View className="flex-row items-center gap-2">
+                    <Button size="icon" variant="ghost" icon={CloseIcon} accessibilityLabel="放弃语音文字" disabled={voiceSending} onPress={() => setVoiceDraft(undefined)} className="h-9 w-9 rounded-full" />
+                    <Button size="icon" variant="primary" icon={ArrowUpIcon} accessibilityLabel="发送语音文字到电脑" disabled={voiceSending || voiceDraft.trim().length === 0 || !inputEnabled} onPress={() => void submitVoiceDraft()} className="h-10 w-10 rounded-full" />
+                  </View>
+                </View>
+              </View>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="按住说话，松手后核对发送到电脑，上滑取消"
+              disabled={!inputEnabled || voiceRecognizing || voiceSending}
+              onPressIn={handleVoicePressIn}
+              onPressOut={handleVoicePressOut}
+              onTouchMove={handleVoiceTouchMove}
+              className={'mt-1 h-14 flex-row items-center justify-center gap-4 rounded-full px-4 ' + (voiceRecording ? 'bg-primary' : 'bg-black')}
+              style={({ pressed }) => ({ opacity: !inputEnabled || voiceRecognizing || voiceSending ? 0.45 : pressed ? 0.72 : 1 })}
+            >
+              <VoiceWaveform />
+              <Text className="text-[19px] font-semibold text-white">{voiceButtonLabel}</Text>
+              <VoiceWaveform />
+            </Pressable>
+            <Text className="mb-1 mt-1 text-center text-[11px] leading-4 text-muted">
+              {!connected
+                ? '连接电脑后可使用语音输入'
+                : controlMode === 'view'
+                  ? '仅查看模式下不发送语音文字'
+                  : voiceSlidingCancel
+                    ? '松手即取消本次录音'
+                    : '先点按屏幕聚焦电脑窗口；按住说话，松手核对，上滑取消'}
+            </Text>
           </View>
         )}
       </ScrollView>
@@ -1154,6 +1224,16 @@ function ReminderRow({
       >
         <View className={'h-6 w-6 rounded-full bg-background ' + (value ? 'self-end' : 'self-start')} />
       </Pressable>
+    </View>
+  );
+}
+
+function VoiceWaveform() {
+  return (
+    <View className="flex-row items-center gap-[3px]">
+      {[7, 14, 20, 12, 8].map((height, index) => (
+        <View key={index} style={{ width: 3, height, borderRadius: 2, backgroundColor: '#ffffff' }} />
+      ))}
     </View>
   );
 }

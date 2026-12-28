@@ -75,6 +75,12 @@ export const ThumbUpIcon = fromMaterial('ThumbUpIcon');
 export const ThumbDownIcon = fromMaterial('ThumbDownIcon');
 export const CopyIcon = fromMaterial('CopyIcon');
 export const SelectTextIcon = fromFeather('type');
+export const MaximizeIcon = fromFeather('maximize');
+export const MinimizeIcon = fromFeather('minimize');
+export const PaperclipIcon = fromFeather('paperclip');
+export const Volume2Icon = fromFeather('volume-2');
+export const VolumeXIcon = fromFeather('volume-x');
+export const ToolIcon = fromFeather('tool');
 
 /** PC DSH queue glyphs (16px grid) used by the mobile Queue Dock for parity. */
 function iconInk(color: CommonIconProps['color']): string { return typeof color === 'string' ? color : FALLBACK; }

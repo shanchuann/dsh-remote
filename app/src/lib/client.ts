@@ -40,6 +40,7 @@ import type {
   SnapshotPayload,
   ScreenListResponse,
   ScreenKey,
+  ScreenModifier,
   SubscriptionClosedPayload,
   SseErrorPayload,
   WireGuardPeer,
@@ -264,8 +265,23 @@ export class RemoteClient {
   }
 
   /** POST /v1/screens/:id/key — press one named key in the focused Host window. */
-  pressScreenKey(id: string, key: ScreenKey): Promise<{ pressed: boolean }> {
-    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/key', { key });
+  pressScreenKey(id: string, key: ScreenKey, modifiers: ScreenModifier[] = []): Promise<{ pressed: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/key', modifiers.length > 0 ? { key, modifiers } : { key });
+  }
+
+  /** POST /v1/screens/:id/move — relative touchpad pointer movement. */
+  moveScreenPointer(id: string, dx: number, dy: number): Promise<{ moved: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/move', { dx, dy });
+  }
+
+  /** POST /v1/screens/:id/button — click at the Host's current cursor position. */
+  clickScreenAtCursor(id: string, button: 'left' | 'right' | 'middle' = 'left'): Promise<{ clicked: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/button', { button });
+  }
+
+  /** POST /v1/screens/:id/wheel — wheel scrolling at the Host's current cursor. */
+  wheelScreenAtCursor(id: string, deltaY: number, deltaX = 0): Promise<{ scrolled: boolean }> {
+    return this.request('POST', '/v1/screens/' + encodeURIComponent(id) + '/wheel', { deltaY, deltaX });
   }
 
   /** POST /v1/screens/:id/drag — press, move and release the pointer between two screen-local pixels. */

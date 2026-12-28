@@ -245,6 +245,24 @@ export function createRemoteServer(options) {
     },
     {
       method: "POST",
+      pattern: /^\/v1\/screens\/([^/]+)\/move$/,
+      bodyLimit: SMALL_BODY_LIMIT,
+      handler: async ({ params, body }) => ({ body: await service.moveScreenPointer(decodeParam(params[0]), body) })
+    },
+    {
+      method: "POST",
+      pattern: /^\/v1\/screens\/([^/]+)\/button$/,
+      bodyLimit: SMALL_BODY_LIMIT,
+      handler: async ({ params, body }) => ({ body: await service.clickAtCursor(decodeParam(params[0]), body) })
+    },
+    {
+      method: "POST",
+      pattern: /^\/v1\/screens\/([^/]+)\/wheel$/,
+      bodyLimit: SMALL_BODY_LIMIT,
+      handler: async ({ params, body }) => ({ body: await service.wheelAtCursor(decodeParam(params[0]), body) })
+    },
+    {
+      method: "POST",
       pattern: /^\/v1\/screens\/([^/]+)\/drag$/,
       bodyLimit: SMALL_BODY_LIMIT,
       handler: async ({ params, body }) => ({ body: await service.dragScreen(decodeParam(params[0]), body) })
