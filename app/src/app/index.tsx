@@ -117,6 +117,14 @@ export default function ConnectScreen() {
     };
   }, [initialPairing?.baseUrl, initialPairing?.code, restoreAttempt]);
 
+  // A background VPN route recovery can finish after the first restore
+  // attempt already showed the failure screen; move on once the store is live.
+  useEffect(() => {
+    if (phase === 'failed' && connection.status === 'connected') {
+      router.replace('/sessions');
+    }
+  }, [connection.status, phase]);
+
   // Stop waiting for an unreachable saved host and show the pairing form with
   // the saved address prefilled. Saved token and metadata stay for a later retry.
   const cancelRestore = useCallback(() => {

@@ -86,6 +86,7 @@ import type {
 } from './types';
 import { PROTOCOL_VERSION } from './types';
 import { normalizeWireGuardPeer } from './wireguard-config';
+import { connectionCandidates, getActiveVpnRoute } from './connection-routes';
 import { activeTurnOutlineSeq, activeTurnStart, turnStartTimeFromHistory } from './running-status';
 
 /** Input for connect() (protocol 1.2 / 1.3). */
@@ -131,6 +132,8 @@ export interface RemoteActions {
   requestWireGuardPeer(publicKey: string, name?: string): Promise<WireGuardPeer>;
   /** Move the live client onto another reachable base URL (e.g. after embedded VPN connects). */
   switchBaseUrl(baseUrl: string, fallbackBaseUrl?: string): Promise<boolean>;
+  /** Move an existing connection onto the active embedded-WireGuard URL, or restore it when no client exists. */
+  reconcileVpnRoute(): Promise<boolean>;
   /** Enumerate the Host's monitors for the remote screen viewer. */
   loadScreens(): Promise<ScreenInfo[]>;
   /** Send one screen-local pixel click to the Host desktop. */
@@ -755,12 +758,19 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         const [meta, token] = await Promise.all([loadConnectionMeta(), loadToken()]);
         if (generation !== restoreGeneration || controller.signal.aborted) return false;
         if (!meta || !token) return false;
-        // LAN is tried first; when it is unreachable the Tailscale address saved
-        // from the same pairing QR keeps the connection working off-site.
+        // An active embedded-WireGuard route for this Host comes first. Otherwise
+        // try the saved LAN address, then the saved alternate address.
         const primary = tryNormalizeBaseUrl(meta.baseUrl) ?? meta.baseUrl;
-        const candidates = [primary];
         const alternate = meta.altBaseUrl ? tryNormalizeBaseUrl(meta.altBaseUrl) : null;
-        if (alternate && alternate !== primary) candidates.push(alternate);
+        const candidates: string[] = [];
+        for (const value of connectionCandidates({
+          baseUrl: primary,
+          ...(alternate ? { altBaseUrl: alternate } : {}),
+          ...(meta.hostId ? { hostId: meta.hostId } : {}),
+        }, getActiveVpnRoute())) {
+          const normalized = tryNormalizeBaseUrl(value) ?? value;
+          if (!candidates.includes(normalized)) candidates.push(normalized);
+        }
         activeToken = token;
         let lastError: unknown = null;
         for (let index = 0; index < candidates.length; index += 1) {
@@ -861,6 +871,10 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
         await get().actions.restore();
         return;
       }
+      const route = getActiveVpnRoute();
+      if (route && get().connection.baseUrl !== route.vpnBaseUrl) {
+        await get().actions.reconcileVpnRoute();
+      }
       // Backgrounding or a short idle pause never closes the stream. If it is
       // still live on return, reuse the session/subscription as-is (no health
       // round-trip, re-open or snapshot reset), but refresh the Host descriptor
@@ -881,6 +895,26 @@ export const useRemoteStore = create<RemoteState>()((set, get) => {
       const peer = normalizeWireGuardPeer(result);
       if (!peer) throw new Error('Host 返回的 WireGuard 配置无效');
       return peer;
+    },
+
+    async reconcileVpnRoute() {
+      const route = getActiveVpnRoute();
+      if (!route) return false;
+      const current = get();
+      const active = client;
+      const token = active?.token ?? activeToken;
+      if (!active || !token) {
+        // No client yet (e.g. launch restore failed before the tunnel finished
+        // coming up). Restore again; its candidate order now prefers the VPN URL.
+        if (current.connection.needsPairing || restoreSuppressed) return false;
+        return current.actions.restore();
+      }
+      if (current.connection.baseUrl === route.vpnBaseUrl) return false;
+      try {
+        return await current.actions.switchBaseUrl(route.vpnBaseUrl, route.directBaseUrl);
+      } catch {
+        return false;
+      }
     },
 
     async loadScreens() {

@@ -6,6 +6,7 @@ import { create } from 'zustand';
 
 import type { WireGuardPeer } from './types';
 import { buildWireGuardConfigText, isWireGuardKey, normalizeWireGuardPeer } from './wireguard-config';
+import { setActiveVpnRoute } from './connection-routes';
 
 type NativeState = { status: string; active: boolean; error?: string };
 type WireGuardNative = InstanceType<NativeModule<{ state: (state: NativeState) => void }>> & {
@@ -38,6 +39,17 @@ export const useWireGuard = create<{ phase: WireGuardPhase; active: boolean; err
 
 native?.addListener('state', (state) => {
   useWireGuard.setState({ phase: state.status === 'up' ? 'up' : state.error ? 'error' : 'down', active: state.status === 'up', error: state.error });
+});
+
+// The connection store cannot read native storage, so publish the currently
+// usable VPN route here whenever the native tunnel or the saved profile changes.
+function publishActiveVpnRoute(state = useWireGuard.getState()): void {
+  const profile = state.active ? state.profile : null;
+  setActiveVpnRoute(profile ? { hostId: profile.hostId, vpnBaseUrl: profile.vpnBaseUrl, directBaseUrl: profile.directBaseUrl } : null);
+}
+
+useWireGuard.subscribe((state, previous) => {
+  if (state.active !== previous.active || state.profile !== previous.profile) publishActiveVpnRoute(state);
 });
 
 const safeScope = (hostId: string) => hostId.replace(/[^A-Za-z0-9._-]/g, '_');

@@ -44,17 +44,32 @@ export function WireGuardSettings() {
   const enabled = host?.capabilities?.wireguard === true && typeof hostId === 'string' && hostId.length > 0;
   const vpnBaseUrl = profile?.vpnBaseUrl;
   const usingVpnUrl = typeof vpnBaseUrl === 'string' && connection.baseUrl === vpnBaseUrl;
+  const shownError = usingVpnUrl ? undefined : (error ?? nativeError);
 
   useFocusEffect(useCallback(() => {
     if (!wireGuardSupported) return;
     void refreshWireGuard(hostId);
   }, [hostId]));
 
+  const applyVpnAddress = useCallback(async (vpnUrl: string, directUrl: string): Promise<void> => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        if (await actions.switchBaseUrl(vpnUrl, directUrl)) return;
+      } catch (cause) {
+        lastError = cause;
+      }
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+    throw lastError ?? new Error('当前连接尚未切换到私网地址');
+  }, [actions]);
+
   const connect = useCallback(async () => {
     if (!wireGuardSupported) { setError('当前安装包不支持内置 VPN'); return; }
     if (!hostId || !enabled) { setError('电脑端尚未启用内置 WireGuard 远程访问'); return; }
     setBusy(true);
     setError(undefined);
+    let vpnStarted = false;
     try {
       const pairedBaseUrl = connection.baseUrl ?? profile?.directBaseUrl;
       if (!pairedBaseUrl) throw new Error('当前连接缺少 Host 地址');
@@ -67,6 +82,7 @@ export function WireGuardSettings() {
       const granted = await prepareEmbeddedWireGuard();
       if (!granted) throw new Error('需要在系统提示中允许 VPN 连接');
       await connectEmbeddedWireGuard(configText);
+      vpnStarted = true;
       const vpnBaseUrl = profile?.vpnBaseUrl ?? wireGuardHostBaseUrl(peer.hostAddress, directBaseUrl);
       const nextProfile: WireGuardProfile = {
         hostId, peer, vpnBaseUrl, directBaseUrl,
@@ -75,18 +91,33 @@ export function WireGuardSettings() {
       await saveWireGuardProfile(nextProfile);
       if (connection.baseUrl !== vpnBaseUrl) {
         try {
-          await actions.switchBaseUrl(vpnBaseUrl, directBaseUrl);
+          await applyVpnAddress(vpnBaseUrl, directBaseUrl);
         } catch (switchError) {
           throw new Error('内置 VPN 已连接，但无法通过私网访问电脑：' + lastLine(switchError));
         }
       }
     } catch (cause) {
       setError(lastLine(cause));
-      if (!useWireGuard.getState().error) setWireGuardError(cause);
+      // Only a failure to establish the native tunnel is a VPN state error.
+      // A reachability problem after the tunnel is up must not mark it inactive.
+      if (!vpnStarted && !useWireGuard.getState().error) setWireGuardError(cause);
     } finally {
       setBusy(false);
     }
-  }, [actions, connection.baseUrl, enabled, host, hostId, profile, usingVpnUrl]);
+  }, [actions, applyVpnAddress, connection.baseUrl, enabled, host, hostId, profile, usingVpnUrl]);
+
+  const retryPrivateAddress = useCallback(async () => {
+    if (!profile) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await applyVpnAddress(profile.vpnBaseUrl, profile.directBaseUrl);
+    } catch (cause) {
+      setError('内置 VPN 已连接，但无法通过私网访问电脑：' + lastLine(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [applyVpnAddress, profile]);
 
   const disconnect = useCallback(async () => {
     setBusy(true);
@@ -136,10 +167,13 @@ export function WireGuardSettings() {
               电脑私网地址：{profile.peer.hostAddress} · 网段 {profile.peer.allowedIps.join('、')}
             </Text>
           ) : null}
-          {error || nativeError ? (
-            <Text className="text-xs leading-5 text-destructive">{error ?? nativeError}</Text>
+          {shownError ? (
+            <Text className="text-xs leading-5 text-destructive">{shownError}</Text>
           ) : null}
           <View className="gap-2">
+            {active && profile && !usingVpnUrl ? (
+              <AppButton loading={busy} disabled={busy} onPress={() => void retryPrivateAddress()}>改用私网地址</AppButton>
+            ) : null}
             {active ? (
               <AppButton variant="secondary" loading={busy} disabled={busy} onPress={() => void disconnect()}>断开内置 VPN</AppButton>
             ) : (

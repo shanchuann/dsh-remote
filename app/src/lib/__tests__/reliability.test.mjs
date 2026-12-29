@@ -38,11 +38,13 @@ function harness() {
     loadConnectionMeta: async () => meta, clearConnectionMeta: async () => { meta = null; }, saveConnectionMeta: async (value) => { meta = value; },
     defaultDeviceName: () => '测试手机', appVersion: () => 'test', platformName: () => 'android', getClientTimeZone: () => 'UTC',
   };
-  const { useRemoteStore: store, getActiveToken } = sourceLoader({
+  const load = sourceLoader({
     './client': { RemoteClient: FakeClient }, './config': config,
     zustand: { create: () => (init) => createStore(init) },
-  })('store');
-  return { store, actions: store.getState().actions, FakeClient, token: () => token, meta: () => meta, setMeta: (value) => { meta = value; }, getActiveToken };
+  });
+  const { useRemoteStore: store, getActiveToken } = load('store');
+  const connectionRoutes = load('connection-routes');
+  return { store, actions: store.getState().actions, FakeClient, token: () => token, meta: () => meta, setMeta: (value) => { meta = value; }, getActiveToken, connectionRoutes };
 }
 
 test('HTTP deadline covers a stalled response body for REST and pairing', async () => {
@@ -542,6 +544,55 @@ test('switchBaseUrl moves the same token to the tunnel URL and records the direc
   assert.notEqual(h.FakeClient.latest, previous);
   assert.equal(current.sessionId, undefined);
 });
+test('restore prefers the active VPN URL for the same Host and keeps LAN as fallback', async () => {
+  const h = harness();
+  const vpnUrl = 'http://10.67.0.18:8790';
+  const lanUrl = 'http://192.168.1.7:8790';
+  h.setMeta({ baseUrl: lanUrl, altBaseUrl: 'http://legacy.example:8790', deviceId: 'phone', deviceName: '测试手机', hostId: 'host-vpn' });
+  h.connectionRoutes.setActiveVpnRoute({ hostId: 'host-vpn', vpnBaseUrl: vpnUrl, directBaseUrl: lanUrl });
+  const tried = [];
+  h.FakeClient.prototype.health = async function () {
+    tried.push(this.baseUrl);
+    if (this.baseUrl !== vpnUrl) throw new ApiError(0, 'network', 'unreachable');
+    return { protocol: 1 };
+  };
+  h.FakeClient.prototype.host = async function () { return { hostId: 'host-vpn', name: 'Home PC', protocol: 1, capabilities: { wireguard: true }, devices: [] }; };
+  try {
+    assert.equal(await h.actions.restore(), true);
+    assert.deepEqual(tried, [vpnUrl]);
+    assert.equal(h.store.getState().connection.baseUrl, vpnUrl);
+    assert.equal(h.meta().baseUrl, vpnUrl);
+    assert.equal(h.meta().altBaseUrl, lanUrl);
+  } finally { h.connectionRoutes.setActiveVpnRoute(null); }
+});
+
+test('reconcileVpnRoute moves an existing LAN connection onto the active tunnel URL', async () => {
+  const h = harness(); assert.equal(await h.actions.restore(), true);
+  const before = h.FakeClient.latest;
+  h.connectionRoutes.setActiveVpnRoute({ hostId: 'host', vpnBaseUrl: 'http://10.67.0.18:8790', directBaseUrl: 'http://localhost:18890' });
+  try {
+    assert.equal(await h.actions.reconcileVpnRoute(), true);
+    assert.equal(h.store.getState().connection.baseUrl, 'http://10.67.0.18:8790');
+    assert.notEqual(h.FakeClient.latest, before);
+    assert.equal(await h.actions.reconcileVpnRoute(), false);
+  } finally { h.connectionRoutes.setActiveVpnRoute(null); }
+});
+
+test('reconcileVpnRoute restores the pairing when launch failed before the tunnel was ready', async () => {
+  const h = harness();
+  const vpnUrl = 'http://10.67.0.18:8790';
+  h.setMeta({ baseUrl: 'http://192.168.1.7:8790', deviceId: 'phone', deviceName: '测试手机', hostId: 'host-vpn' });
+  h.connectionRoutes.setActiveVpnRoute({ hostId: 'host-vpn', vpnBaseUrl: vpnUrl, directBaseUrl: 'http://192.168.1.7:8790' });
+  h.FakeClient.prototype.health = async function () {
+    if (this.baseUrl !== vpnUrl) throw new ApiError(0, 'network', 'unreachable');
+    return { protocol: 1 };
+  };
+  try {
+    assert.equal(await h.actions.reconcileVpnRoute(), true);
+    assert.equal(h.store.getState().connection.baseUrl, vpnUrl);
+  } finally { h.connectionRoutes.setActiveVpnRoute(null); }
+});
+
 
 test('loadScreens returns the Host monitor list for the remote display page', async () => {
   const h = harness(); await h.actions.restore();

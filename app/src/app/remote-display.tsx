@@ -5,6 +5,7 @@ import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import {
   ActivityIndicator,
   Alert,
@@ -34,7 +35,6 @@ import {
   CloseIcon,
   KeyboardIcon,
   MonitorIcon,
-  MousePointerIcon,
   ScanIcon,
   SettingsIcon,
   TerminalIcon,
@@ -48,6 +48,7 @@ import {
 } from '../components/common/icons';
 import { ScreenFrame } from '../components/common/screen';
 import { PixelWhale } from '../components/remote/pixel-whale';
+import { FullscreenActions } from '../components/remote/fullscreen-actions';
 import { RemoteKeyboard } from '../components/remote/remote-keyboard';
 import { RemoteTouchpad } from '../components/remote/remote-touchpad';
 import {
@@ -83,7 +84,8 @@ type ScrollGestureState = {
   point: MappedPoint;
 };
 
-const FRAME_INTERVAL_MS = 220;
+const FRAME_INTERVAL_MS = 32;
+const FRAME_RETRY_MS = 700;
 const FRAME_FALLBACK_MS = 5000;
 const DRAG_THRESHOLD_PX = 10;
 const LONG_PRESS_MS = 500;
@@ -301,7 +303,7 @@ export default function RemoteDisplayScreen() {
   useEffect(() => {
     if (!focused || !connected || phase !== 'ready' || selectedId === undefined || frameUri === undefined) return;
     if (settledSeq === frameSeq) {
-      const timer = setTimeout(() => setFrameSeq((value) => value + 1), FRAME_INTERVAL_MS);
+      const timer = setTimeout(() => setFrameSeq((value) => value + 1), frameError ? FRAME_RETRY_MS : FRAME_INTERVAL_MS);
       return () => clearTimeout(timer);
     }
     const timer = setTimeout(() => {
@@ -311,7 +313,7 @@ export default function RemoteDisplayScreen() {
       setSettledSeq((value) => (value < frameSeq ? frameSeq : value));
     }, FRAME_FALLBACK_MS);
     return () => clearTimeout(timer);
-  }, [focused, connected, phase, selectedId, frameUri, frameSeq, settledSeq]);
+  }, [focused, connected, phase, selectedId, frameUri, frameSeq, settledSeq, frameError]);
 
   useEffect(() => {
     if (tap === null) return;
@@ -989,13 +991,14 @@ export default function RemoteDisplayScreen() {
               {mappedCursor !== null && selected !== undefined ? (
                 <View
                   pointerEvents="none"
-                  className="absolute items-center justify-center rounded-full border-2 border-primary bg-black/80"
-                  style={{ left: (mappedCursor.x / selected.width) * 100 + '%', top: (mappedCursor.y / selected.height) * 100 + '%', width: 30, height: 30, marginLeft: -15, marginTop: -15 }}
+                  style={{ position: 'absolute', left: (mappedCursor.x / selected.width) * 100 + '%', top: (mappedCursor.y / selected.height) * 100 + '%', width: 24, height: 24, marginLeft: -4, marginTop: -3 }}
                 >
-                  <MousePointerIcon size={15} color="#ffffff" />
+                  <Svg width={24} height={24} viewBox="0 0 24 24">
+                    <Path d="M4 3 L11.07 19.97 L13.58 12.58 L20.97 10.07 Z" fill="#ffffff" stroke="rgba(0,0,0,0.72)" strokeWidth={1.4} strokeLinejoin="round" />
+                  </Svg>
                 </View>
               ) : null}
-              {modeHint && activeUri !== undefined ? (
+              {!immersive && modeHint && activeUri !== undefined ? (
                 <View pointerEvents="none" className="absolute bottom-2 left-0 right-0 items-center">
                   <View className="rounded-full bg-black/65 px-3 py-1">
                     <Text className="text-[10px] text-white">{modeHint}</Text>
@@ -1042,7 +1045,6 @@ export default function RemoteDisplayScreen() {
   ];
 
   if (fullscreen) {
-    const message = controlError ?? lastAction;
     return (
       <View className="flex-1 bg-black">
         <StatusBar hidden />
@@ -1050,14 +1052,16 @@ export default function RemoteDisplayScreen() {
           <View style={{ width: fullscreenPreviewWidth, height: fullscreenPreviewHeight }}>
             {renderPreviewCard(true)}
           </View>
-          <View className="absolute" style={{ top: insets.top + 12, right: insets.right + 12 }}>
-            <Button size="icon" variant="secondary" icon={MinimizeIcon} accessibilityLabel="退出横屏全屏" className="h-11 w-11 rounded-full" onPress={toggleFullscreen} />
-          </View>
-          {message ? (
-            <View pointerEvents="none" className="absolute rounded-2xl bg-black/75 px-4 py-2" style={{ left: insets.left + 20, right: insets.right + 20, bottom: insets.bottom + 20 }}>
-              <Text className="text-center text-xs text-white">{message}</Text>
-            </View>
-          ) : null}
+        </View>
+        <View pointerEvents="box-none" className="absolute" style={{ top: insets.top + 12, right: insets.right + 12, zIndex: 10 }}>
+          <FullscreenActions
+            audioMuted={audioMuted}
+            clipboardBusy={clipboardBusy}
+            pasteDisabled={clipboardBusy || !inputEnabled}
+            onExit={toggleFullscreen}
+            onToggleMute={() => void toggleHostMute()}
+            onPasteClipboard={() => void pasteClipboardText()}
+          />
         </View>
       </View>
     );
@@ -1143,25 +1147,16 @@ export default function RemoteDisplayScreen() {
           )}
         </View>
 
-        <View className="relative mt-1 h-12 flex-row items-center px-1">
-          {keyboardOpen ? (
-            <View className="flex-1 items-center">
+        <View className="relative mt-1 h-12 flex-row items-center justify-between px-2">
+          <View className="flex-row items-center gap-1">
+            {keyboardOpen ? (
               <Button size="icon" variant="secondary" icon={KeyboardIcon} accessibilityLabel="收起自定义键盘" className="h-11 w-11 rounded-full" onPress={toggleKeyboard} />
-            </View>
-          ) : null}
-          <View className="flex-1 items-center">
+            ) : null}
             <Button size="icon" variant="ghost" icon={fullscreen ? MinimizeIcon : MaximizeIcon} accessibilityLabel={fullscreen ? '退出横屏全屏' : '横屏全屏查看'} accessibilityHint="旋转为横屏并隐藏其他界面，以最大化查看电脑画面" className="h-11 w-11 rounded-full" onPress={toggleFullscreen} />
-          </View>
-          <View className="flex-1 items-center">
             <Button size="icon" variant="ghost" icon={PaperclipIcon} accessibilityLabel={clipboardBusy ? '正在读取剪贴板' : '粘贴手机剪贴板文字到电脑'} disabled={clipboardBusy || !inputEnabled} className="h-11 w-11 rounded-full" onPress={() => void pasteClipboardText()} />
           </View>
-          <View pointerEvents="none" className="flex-1 items-center">
-            <View className="h-1 w-12 rounded-full bg-border" />
-          </View>
-          <View className="flex-1 items-center">
+          <View className="flex-row items-center gap-1">
             <Button size="icon" variant="ghost" icon={audioMuted ? VolumeXIcon : Volume2Icon} accessibilityLabel={audioMuted ? '取消电脑静音' : '静音电脑'} className="h-11 w-11 rounded-full" onPress={() => void toggleHostMute()} />
-          </View>
-          <View className="flex-1 items-center">
             <Menu>
               <MenuTrigger accessibilityLabel="远程快捷操作">
                 <View className="h-11 w-11 items-center justify-center rounded-full">
@@ -1262,7 +1257,7 @@ export default function RemoteDisplayScreen() {
       </ScrollView>
 
       {reminderNotice !== null ? (
-        <View pointerEvents="none" className="absolute left-4 right-4 top-4 flex-row items-start gap-3 rounded-2xl border border-border bg-surface px-4 py-3">
+        <View pointerEvents="none" className="absolute flex-row items-start gap-3 rounded-2xl border border-border bg-surface px-4 py-3" style={{ left: insets.left + 16, right: insets.right + 16, top: insets.top + 12 }}>
           <BellIcon size={18} color={primary} />
           <View className="min-w-0 flex-1">
             <Text className="text-sm font-semibold text-foreground">{reminderNotice.title}</Text>

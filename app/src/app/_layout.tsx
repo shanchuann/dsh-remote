@@ -19,6 +19,7 @@ import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { useRemoteStore } from '../lib/store';
 import { voicePermissionPending } from '../lib/voice';
+import { useWireGuard } from '../lib/wireguard';
 
 export default function RootLayout() {
   const { theme } = useUniwind();
@@ -34,6 +35,59 @@ export default function RootLayout() {
       if (state === 'active' && !voicePermissionPending()) void useRemoteStore.getState().actions.resume();
     });
     return () => subscription.remove();
+  }, []);
+
+  // Network handoffs can leave the live client on the old LAN URL even while
+  // the embedded VPN is up. Reconcile once the tunnel becomes usable, when the
+  // app returns to the foreground, and while disconnected.
+  useEffect(() => {
+    let disposed = false;
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    let reconciling = false;
+    const reconcile = async () => {
+      if (disposed || reconciling || AppState.currentState !== 'active') return;
+      const wireguard = useWireGuard.getState();
+      if (!wireguard.active || !wireguard.profile) return;
+      const { actions, connection } = useRemoteStore.getState();
+      if (connection.needsPairing) return;
+      reconciling = true;
+      try {
+        if (connection.baseUrl === wireguard.profile.vpnBaseUrl) {
+          // The tunnel is the right route but the stream may still be waiting on
+          // a stale network socket; force a fresh SSE handshake.
+          if (connection.status !== 'connected') await actions.resume();
+        } else {
+          await actions.reconcileVpnRoute();
+        }
+      } finally { reconciling = false; }
+    };
+    const schedule = () => {
+      if (disposed || scheduled !== undefined) return;
+      scheduled = setTimeout(() => {
+        scheduled = undefined;
+        void reconcile();
+      }, 900);
+    };
+    const offWireGuard = useWireGuard.subscribe((state, previous) => {
+      if ((state.active !== previous.active || state.profile !== previous.profile)
+        && useRemoteStore.getState().connection.status !== 'connected') schedule();
+    });
+    const offAppState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') schedule();
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      const wireguard = useWireGuard.getState();
+      if (!wireguard.active || !wireguard.profile) return;
+      if (useRemoteStore.getState().connection.status !== 'connected') schedule();
+    }, 4000);
+    return () => {
+      disposed = true;
+      if (scheduled !== undefined) clearTimeout(scheduled);
+      clearInterval(timer);
+      offWireGuard();
+      offAppState.remove();
+    };
   }, []);
 
   return (
